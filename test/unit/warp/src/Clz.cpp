@@ -1,4 +1,4 @@
- /* SPDX-License-Identifier: MPL-2.0
+/* SPDX-License-Identifier: MPL-2.0
  */
 
 #include <alpaka/test/KernelExecutionFixture.hpp>
@@ -37,7 +37,7 @@ struct ClzMultipleThreadWarpTestKernel
         ALPAKA_CHECK(*success, static_cast<std::int32_t>(blockExtent.prod()) == warpExtent);
         auto const threadIdxInWarp = std::int32_t(alpaka::mapIdx<1u>(localThreadIdx, blockExtent)[0]);
 
-	auto const mask = alpaka::warp::activemask(acc);
+        auto const mask = alpaka::warp::activemask(acc);
         using MaskType = decltype(mask);
 
         ALPAKA_CHECK(*success, warpExtent > 1);

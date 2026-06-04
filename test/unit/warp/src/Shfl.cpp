@@ -145,7 +145,6 @@ struct MaskShflMultipleThreadWarpTestKernel
     }
 };
 
-
 template<std::uint32_t TWarpSize, typename TAcc>
 struct alpaka::trait::WarpSize<ShflMultipleThreadWarpTestKernel<TWarpSize>, TAcc>
     : std::integral_constant<std::uint32_t, TWarpSize>
