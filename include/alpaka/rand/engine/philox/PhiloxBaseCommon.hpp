@@ -37,9 +37,13 @@ namespace alpaka::rand::engine::internal
         template<typename T_DistributionResultScalar>
         using ResultContainer = Vec<T_DistributionResultScalar, T_Params::counterSize>;
 
+    private:
+        // only the CRTP engine may create the base
         constexpr explicit PhiloxBaseCommon(State&& state) : state(std::move(state))
         {
         }
+
+        friend T_Impl;
 
     protected:
         /** Advance the \a counter to the next state
@@ -78,7 +82,7 @@ namespace alpaka::rand::engine::internal
         {
             Counter& counter = this->state.counter;
             // 128-bit addition of the 64-bit offset to the counter words {0, 1, 2, 3}.
-            std::uint64_t const low = (static_cast<std::uint64_t>(counter[1]) << 32) | counter[0];
+            std::uint64_t const low = (static_cast<std::uint64_t>(counter[1]) << 32u) | counter[0];
             std::uint64_t const sum = low + offset;
             std::uint32_t const previousWord2 = counter[2];
             counter[0] = low32Bits(sum);
