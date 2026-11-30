@@ -116,13 +116,13 @@ def get_spack_package_repository_sha(args: argparse.Namespace) -> str:
     if args.spack_package_repo_sha:
         return args.spack_package_repo_sha
 
-    if "ACPI_SPACK_PACKAGES_REPO_HASH" in os.environ:
-        return os.environ["ACPI_SPACK_PACKAGES_REPO_HASH"]
+    if "APCI_SPACK_PACKAGES_REPO_HASH" in os.environ:
+        return os.environ["APCI_SPACK_PACKAGES_REPO_HASH"]
 
     if "CI" in os.environ:
         raise RuntimeError(
             "CI variable is defined, but no spack package repository sha was set. "
-            "Neither via CLI argument --spack-package-repo-sha nor environment variable ACPI_SPACK_PACKAGES_REPO_HASH."
+            "Neither via CLI argument --spack-package-repo-sha nor environment variable APCI_SPACK_PACKAGES_REPO_HASH."
         )
     return ""
 
