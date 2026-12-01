@@ -14,6 +14,7 @@
 
 #    include <sycl/sycl.hpp>
 
+#    include <algorithm>
 #    include <map>
 #    include <memory>
 #    include <numeric>
@@ -277,8 +278,7 @@ namespace alpaka
             {
                 Handle<syclGeneric::Device<syclGeneric::Platform<T_ApiInterface, T_DeviceKind>>> operator()(
                     syclGeneric::Platform<T_ApiInterface, T_DeviceKind>& platform,
-                    std::pair<sycl::device, sycl::context> const& nativeHandle,
-                    bool syncBeforeDestroy)
+                    std::pair<sycl::device, sycl::context> const& nativeHandle)
                 {
                     ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
                     std::lock_guard<std::mutex> lk{platform.deviceGuard};
@@ -349,10 +349,6 @@ namespace alpaka
                                 throw std::runtime_error(
                                     "Device with index " + std::to_string(idx)
                                     + " is managed by alpaka and cannot be linked.");
-                            if(sharedPtr->m_syncBeforeDestroy != syncBeforeDestroy)
-                                throw std::runtime_error(
-                                    "Device with index " + std::to_string(idx)
-                                    + " is already linked with a different syncBeforeDestroy setting.");
                             return sharedPtr;
                         }
                     }
@@ -369,8 +365,9 @@ namespace alpaka
                         = std::make_shared<syclGeneric::Device<syclGeneric::Platform<T_ApiInterface, T_DeviceKind>>>(
                             std::move(platform.getSharedPtr()),
                             std::get<0>(nativeHandle),
+                            std::get<1>(nativeHandle),
                             idx,
-                            syncBeforeDestroy);
+                            syclGeneric::LinkDeviceTag{});
                     platform.devices[idx] = newDevice;
                     return newDevice;
                 }
@@ -384,32 +381,39 @@ namespace alpaka
                     std::pair<sycl::device, sycl::context> const& nativeHandle) const
                 {
                     ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
-                    std::lock_guard<std::mutex> lk{platform.deviceGuard};
 
-                    uint32_t const numDevices = platform.getDeviceCount();
-                    // search the user provided device within the alpaka device list
-                    uint32_t idx = numDevices;
-                    for(uint32_t d = 0; d < numDevices; ++d)
+                    std::shared_ptr<syclGeneric::Device<syclGeneric::Platform<T_ApiInterface, T_DeviceKind>>>
+                        sharedPtr;
                     {
-                        if(platform.syclDevices[d] == std::get<0>(nativeHandle))
+                        std::lock_guard<std::mutex> lk{platform.deviceGuard};
+
+                        // Match the device and the context selected at link time, mirroring linkDevice().
+                        // Prefer a linked wrapper when a managed wrapper shares the same native handle.
+                        // Lock each slot exactly once so a wrapper cannot expire between the search and its use.
+                        bool managedMatch = false;
+                        for(auto& slot : platform.devices)
                         {
-                            idx = d;
-                            break;
+                            auto wrapper = slot.lock();
+                            if(!wrapper || wrapper->getNativeHandle() != nativeHandle)
+                                continue;
+                            if(!wrapper->m_manageDevice)
+                            {
+                                sharedPtr = wrapper;
+                                slot.reset();
+                                break;
+                            }
+                            managedMatch = true;
+                        }
+                        if(!sharedPtr)
+                        {
+                            if(managedMatch)
+                                throw std::runtime_error(std::string("An alpaka managed device cannot be unlinked."));
+                            throw std::runtime_error(
+                                std::string("The device handle is not linked or was already unlinked."));
                         }
                     }
-                    if(idx == numDevices)
-                        throw std::runtime_error(std::string("Device handle provided not found."));
-
-                    auto sharedPtr = platform.devices[idx].lock();
-                    if(!sharedPtr)
-                        throw std::runtime_error(
-                            std::string("Try to unlink unknown device with id '") + std::to_string(idx) + "'");
-                    if(sharedPtr->m_manageDevice)
-                        throw std::runtime_error(
-                            std::string("Unlinking an alpaka managed device with id '") + std::to_string(idx)
-                            + "' is not allowed.");
-
-                    platform.devices[idx].reset();
+                    // Disable the destructor-time synchronization after releasing the platform lock.
+                    sharedPtr->disableSyncBeforeDestroy();
                 }
             };
 

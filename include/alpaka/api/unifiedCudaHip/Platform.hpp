@@ -113,7 +113,7 @@ namespace alpaka::onHost
              *
              * The native handle is not owned by alpaka and will never be destroyed.
              */
-            Handle<unifiedCudaHip::Device<Platform>> linkDevice(uint32_t const& nativeHandle, bool syncBeforeDestroy)
+            Handle<unifiedCudaHip::Device<Platform>> linkDevice(uint32_t const& nativeHandle)
             {
                 ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
                 uint32_t const numDevices = getDeviceCount();
@@ -135,20 +135,13 @@ namespace alpaka::onHost
                         ssErr << "Device with index " << nativeHandle << " is managed by alpaka and cannot be linked.";
                         throw std::runtime_error(ssErr.str());
                     }
-                    if(sharedPtr->m_syncBeforeDestroy != syncBeforeDestroy)
-                    {
-                        std::stringstream ssErr;
-                        ssErr << "Device with index " << nativeHandle
-                              << " is already linked with a different syncBeforeDestroy setting.";
-                        throw std::runtime_error(ssErr.str());
-                    }
                     return sharedPtr;
                 }
                 auto thisHandle = getSharedPtr();
                 auto newDevice = std::make_shared<unifiedCudaHip::Device<Platform>>(
                     std::move(thisHandle),
                     nativeHandle,
-                    syncBeforeDestroy);
+                    unifiedCudaHip::LinkDeviceTag{});
                 devices[nativeHandle] = newDevice;
                 return newDevice;
             }
@@ -166,21 +159,34 @@ namespace alpaka::onHost
                 const
             {
                 ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
-                std::lock_guard<std::mutex> lk{platform.deviceGuard};
 
-                if(nativeHandle >= platform.devices.size())
+                // Size the internal device vector and validate the handle before taking the device guard.
+                // getDeviceCount() may take the device guard itself, so it must run outside of it.
+                uint32_t const numDevices = platform.getDeviceCount();
+                if(nativeHandle >= numDevices)
                     throw std::runtime_error(
                         std::string("Try to unlink unknown device with id '") + std::to_string(nativeHandle) + "'");
-                auto sharedPtr = platform.devices[nativeHandle].lock();
-                if(!sharedPtr)
-                    throw std::runtime_error(
-                        std::string("Try to unlink unknown device with id '") + std::to_string(nativeHandle) + "'");
-                if(sharedPtr->m_manageDevice)
-                    throw std::runtime_error(
-                        std::string("Unlinking an alpaka managed device with id '") + std::to_string(nativeHandle)
-                        + "' is not allowed.");
 
-                platform.devices[nativeHandle].reset();
+                std::shared_ptr<unifiedCudaHip::Device<unifiedCudaHip::Platform<T_ApiInterface, T_DeviceKind>>>
+                    sharedPtr;
+                {
+                    std::lock_guard<std::mutex> lk{platform.deviceGuard};
+
+                    sharedPtr = platform.devices[nativeHandle].lock();
+                    if(!sharedPtr)
+                        throw std::runtime_error(
+                            std::string("Try to unlink device with id '") + std::to_string(nativeHandle)
+                            + "' which is not linked or was already unlinked.");
+                    if(sharedPtr->m_manageDevice)
+                        throw std::runtime_error(
+                            std::string("An alpaka managed device with id '") + std::to_string(nativeHandle)
+                            + "' cannot be unlinked.");
+
+                    platform.devices[nativeHandle].reset();
+                }
+                // Disable the destructor-time synchronization after releasing the platform lock and while still
+                // holding a reference to the device wrapper.
+                sharedPtr->disableSyncBeforeDestroy();
             }
         };
 

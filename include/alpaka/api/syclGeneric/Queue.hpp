@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <future>
+#include <mutex>
 #include <shared_mutex>
 #include <sstream>
 #include <type_traits>
@@ -178,7 +179,7 @@ namespace alpaka::onHost
         public:
             Queue(
                 internal::concepts::DeviceHandle auto device,
-                uint32_t const idx,
+                uint64_t const idx,
                 alpaka::concepts::QueuePolicyList auto const& policies)
                 : m_device(std::move(device))
                 , m_SharedNativeQueue{std::make_shared<NativeQueue>(
@@ -198,22 +199,16 @@ namespace alpaka::onHost
              */
             Queue(
                 internal::concepts::DeviceHandle auto device,
-                uint32_t const idx,
+                uint64_t const idx,
                 alpaka::concepts::QueuePolicyList auto const& policies,
-                sycl::queue const& queue,
-                bool syncBeforeDestroy)
+                sycl::queue const& queue)
                 : m_device(std::move(device))
-                , m_SharedNativeQueue{std::make_shared<NativeQueue>(queue, syncBeforeDestroy)}
+                , m_SharedNativeQueue{makeLinkedNativeQueue(m_device, policies, queue)}
                 , m_sharedCallbackThread{std::make_shared<alpaka::core::CallbackThread>()}
                 , m_idx(idx)
                 , m_isBlocking(internal::isBlocking(policies.getQueueKind()))
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::queue);
-                if(!queue.has_property<sycl::property::queue::in_order>())
-                {
-                    throw std::runtime_error(
-                        std::string("Only queues with property 'sycl::property::queue::in_order' are supported"));
-                }
             }
 
             [[nodiscard]] bool isBlocking() const noexcept
@@ -242,6 +237,18 @@ namespace alpaka::onHost
                 return m_SharedNativeQueue->getQueue();
             }
 
+            /** A queue is linked if it adopts a user provided native queue instead of an alpaka managed one. */
+            [[nodiscard]] bool isLinked() const noexcept
+            {
+                return m_SharedNativeQueue->isLinked();
+            }
+
+            /** Disable the destructor-time synchronization of the linked queue. */
+            void disableSyncBeforeDestroy()
+            {
+                m_SharedNativeQueue->disableSyncBeforeDestroy();
+            }
+
             void wait()
             {
                 getNativeHandle().wait_and_throw();
@@ -258,6 +265,7 @@ namespace alpaka::onHost
         private:
             friend struct alpaka::internal::GetDeviceType;
             friend struct alpaka::onHost::internal::Enqueue;
+            friend struct onHost::internal::MakeQueue;
             friend struct onHost::internal::AllocDeferred;
 
             auto getDeviceKind() const
@@ -357,9 +365,7 @@ namespace alpaka::onHost
                  *
                  * The native queue is not owned by alpaka, therefore it is never destroyed or reset.
                  */
-                NativeQueue(sycl::queue const& queue, bool syncBeforeDestroy)
-                    : m_queue(queue)
-                    , m_syncBeforeDestroy(syncBeforeDestroy)
+                NativeQueue(sycl::queue const& queue) : m_queue(queue), m_isLinked(true)
                 {
                     ALPAKA_LOG_FUNCTION(onHost::logger::queue);
                 }
@@ -390,6 +396,21 @@ namespace alpaka::onHost
                     return m_queue;
                 }
 
+                [[nodiscard]] bool isLinked() const noexcept
+                {
+                    return m_isLinked;
+                }
+
+                /** Disable the wait before this queue is destroyed.
+                 *
+                 * Used by unlinkQueue() because the caller takes the native queue back and is responsible for the
+                 * synchronization.
+                 */
+                void disableSyncBeforeDestroy()
+                {
+                    m_syncBeforeDestroy = false;
+                }
+
                 //! Thread safe getter for the last sycl event.
                 sycl::event getLastEvent() const
                 {
@@ -408,8 +429,14 @@ namespace alpaka::onHost
                 }
 
                 sycl::queue m_queue;
-                // if true the queue is waited for before the last handle is destroyed
+                /* If true the queue is waited for before the last handle is destroyed.
+                 * This flag is read only once, in the destructor, and its only writer is disableSyncBeforeDestroy(),
+                 * which unlinkQueue() calls before the last alpaka handle is destroyed. Concurrent unlink with
+                 * destruction is the caller's responsibility, therefore no lock protects this flag.
+                 */
                 bool m_syncBeforeDestroy = true;
+                // if true the native queue is adopted from a user provided native queue
+                bool m_isLinked = false;
 
             private:
                 /** Event which is representing the last enqueued task/action by alpaka
@@ -424,12 +451,40 @@ namespace alpaka::onHost
                 mutable std::shared_mutex m_eventGuard;
             };
 
+            /** Validate a user provided native sycl queue and adopt it.
+             *
+             * The checks run before NativeQueue is constructed so a rejected queue never unwinds through its
+             * wait_and_throw() destructor.
+             */
+            static std::shared_ptr<NativeQueue> makeLinkedNativeQueue(
+                Handle<T_Device> const& device,
+                alpaka::concepts::QueuePolicyList auto const& policies,
+                sycl::queue const& queue)
+            {
+                if(!queue.has_property<sycl::property::queue::in_order>())
+                    throw std::runtime_error(
+                        std::string("Only queues with property 'sycl::property::queue::in_order' are supported"));
+
+                auto [nativeDevice, nativeContext] = onHost::getNativeHandle(device);
+                if(queue.get_device() != nativeDevice || queue.get_context() != nativeContext)
+                    throw std::runtime_error(
+                        std::string("The provided SYCL queue does not belong to the linked device."));
+
+                if constexpr(std::same_as<ALPAKA_TYPEOF(policies.getTiming()), timing::Enabled>)
+                {
+                    if(!queue.has_property<sycl::property::queue::enable_profiling>())
+                        throw std::runtime_error(
+                            std::string("Timing is enabled but the provided SYCL queue does not support profiling."));
+                }
+                return std::make_shared<NativeQueue>(queue);
+            }
+
             Handle<T_Device> m_device;
 
             std::shared_ptr<NativeQueue> m_SharedNativeQueue;
             std::shared_ptr<core::CallbackThread> m_sharedCallbackThread;
 
-            uint32_t m_idx = 0u;
+            uint64_t m_idx = 0u;
             bool m_isBlocking{false};
         };
 

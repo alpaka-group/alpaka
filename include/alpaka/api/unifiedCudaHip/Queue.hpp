@@ -69,11 +69,10 @@ namespace alpaka::onHost
                 internal::concepts::DeviceHandle auto device,
                 uint32_t const idx,
                 alpaka::concepts::QueuePolicyList auto const& policies,
-                typename ApiInterface::Stream_t stream,
-                bool syncBeforeDestroy)
+                typename ApiInterface::Stream_t stream)
                 : m_device(std::move(device))
                 , m_sharedCallbackThread{std::make_shared<alpaka::core::CallbackThread>()}
-                , m_SharedStream{std::make_shared<Stream>(m_device, stream, syncBeforeDestroy)}
+                , m_SharedStream{std::make_shared<Stream>(m_device, stream)}
                 , m_idx(idx)
                 , m_isBlocking(internal::isBlocking(policies.getQueueKind()))
             {
@@ -106,6 +105,12 @@ namespace alpaka::onHost
                 return !(*this == other);
             }
 
+            /** A queue is linked if it adopts a user provided native stream instead of an alpaka managed one. */
+            [[nodiscard]] bool isLinked() const noexcept
+            {
+                return !m_SharedStream->m_manageStream;
+            }
+
         private:
             void _()
             {
@@ -134,11 +139,10 @@ namespace alpaka::onHost
                  *
                  * The native stream is not owned by alpaka, therefore it is never destroyed.
                  */
-                Stream(Handle<T_Device> device, typename ApiInterface::Stream_t stream, bool syncBeforeDestroy)
+                Stream(Handle<T_Device> device, typename ApiInterface::Stream_t stream)
                     : m_device{std::move(device)}
                     , m_stream{stream}
                     , m_manageStream{false}
-                    , m_syncBeforeDestroy{syncBeforeDestroy}
                 {
                     ALPAKA_LOG_FUNCTION(onHost::logger::queue);
                     if(stream == nullptr)
@@ -152,6 +156,9 @@ namespace alpaka::onHost
                 ~Stream()
                 {
                     ALPAKA_LOG_FUNCTION(onHost::logger::queue);
+                    // A linked stream that was unlinked has nothing to manage and must not touch the caller's stream.
+                    if(!m_syncBeforeDestroy && !m_manageStream)
+                        return;
                     ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(
                         ApiInterface,
                         ApiInterface::setDevice(onHost::getNativeHandle(m_device)));
@@ -167,6 +174,16 @@ namespace alpaka::onHost
                     }
                 }
 
+                /** Disable the synchronization before this stream is destroyed.
+                 *
+                 * Used by unlinkQueue() because the caller takes the native stream back and is responsible for the
+                 * synchronization.
+                 */
+                void disableSyncBeforeDestroy()
+                {
+                    m_syncBeforeDestroy = false;
+                }
+
                 using Stream_t = typename ApiInterface::Stream_t;
 
                 Stream_t getStream() const
@@ -179,7 +196,11 @@ namespace alpaka::onHost
                 Stream_t m_stream;
                 // if true the stream is managed by alpaka, else false
                 bool m_manageStream = true;
-                // if true the stream is synchronized before the last handle is destroyed
+                /* If true the stream is synchronized before the last handle is destroyed.
+                 * This flag is read only once, in the destructor, and its only writer is disableSyncBeforeDestroy(),
+                 * which unlinkQueue() calls before the last alpaka handle is destroyed. Concurrent unlink with
+                 * destruction is the caller's responsibility, therefore no lock protects this flag.
+                 */
                 bool m_syncBeforeDestroy = true;
             };
 
@@ -231,6 +252,12 @@ namespace alpaka::onHost
             [[nodiscard]] auto getNativeHandle() const noexcept
             {
                 return m_SharedStream->getStream();
+            }
+
+            /** Disable the destructor-time synchronization of the linked stream. */
+            void disableSyncBeforeDestroy()
+            {
+                m_SharedStream->disableSyncBeforeDestroy();
             }
 
             friend struct onHost::internal::MakeQueue;

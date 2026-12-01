@@ -191,8 +191,8 @@ Initialize from native handles
   .. code-block:: c++
 
      auto sel = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
-     onHost::Device dev = sel.linkDevice(nativeDevice, true);
-     onHost::Queue q = dev.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+     onHost::Device dev = sel.linkDevice(nativeDevice);
+     onHost::Queue q = dev.linkQueue(nativeQueue, queueKind::nonBlocking);
      // queueKind::blocking is also supported; alpaka then synchronizes after each enqueue
 
 Memory

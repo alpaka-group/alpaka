@@ -67,9 +67,9 @@ namespace alpaka::onHost
             template<typename T_Platform>
             struct Link
             {
-                auto operator()(auto& platform, auto&& nativeHandle, bool syncBeforeDestroy) const
+                auto operator()(auto& platform, auto&& nativeHandle) const
                 {
-                    return platform.linkDevice(ALPAKA_FORWARD(nativeHandle), syncBeforeDestroy);
+                    return platform.linkDevice(ALPAKA_FORWARD(nativeHandle));
                 }
             };
 
@@ -131,13 +131,9 @@ namespace alpaka::onHost
             template<typename T_Device, alpaka::concepts::QueuePolicyList T_QueuePolicyList>
             struct Link
             {
-                auto operator()(
-                    T_Device& device,
-                    T_QueuePolicyList const& policies,
-                    auto&& nativeQueueHandle,
-                    bool syncBeforeDestroy) const
+                auto operator()(T_Device& device, T_QueuePolicyList const& policies, auto&& nativeQueueHandle) const
                 {
-                    return device.linkQueue(policies, ALPAKA_FORWARD(nativeQueueHandle), syncBeforeDestroy);
+                    return device.linkQueue(policies, ALPAKA_FORWARD(nativeQueueHandle));
                 }
             };
 

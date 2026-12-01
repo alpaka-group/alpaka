@@ -66,27 +66,30 @@ namespace alpaka::onHost
 
         /** Create a device from a user provided native handle.
          *
-         * The native handle is owned by the user, alpaka will never destroy it.
+         * The native handle is owned by the user, alpaka will never destroy it. By default alpaka synchronizes the
+         * native device before the last alpaka handle is destroyed. Call unlinkDevice() to disable that
+         * synchronization when the caller takes the native handle back.
          *
          * @param nativeHandle api native device handle
-         * @param syncBeforeDestroy if true alpaka synchronizes the native device before the last handle is released
          * @return @see onHost::Device
          */
-        auto linkDevice(auto&& nativeHandle, bool syncBeforeDestroy = true)
-            requires(!std::same_as<T_Api, alpaka::api::Host>)
+        auto linkDevice(auto&& nativeHandle) requires(!std::same_as<T_Api, alpaka::api::Host>)
         {
             return Device{internal::MakeDevice::Link<ALPAKA_TYPEOF(*m_platform.get())>{}(
                 *m_platform.get(),
-                ALPAKA_FORWARD(nativeHandle),
-                syncBeforeDestroy)};
+                ALPAKA_FORWARD(nativeHandle))};
         }
 
         /** Remove a device which was previously linked from a native handle.
          *
-         * Unlinking an alpaka managed device is not allowed.
-         * The is not destructed, it is only updates alpaka's internal bookkeeping.
-         * All alpaka handles stay valid, the caller is responsible that the native handle stays valid until all alpaka
-         * operations are fully processed.
+         * Unlinking throws std::runtime_error for an alpaka managed device, a device which was never linked from a
+         * native handle, and a device which was already unlinked. The device is not destructed, only alpaka's internal
+         * bookkeeping is updated. All alpaka handles stay valid, the caller is responsible that the native handle
+         * stays valid until all alpaka operations are fully processed.
+         *
+         * Unlinking disables device-level synchronization for this device wrapper only. It does not disable the
+         * synchronization of queues created from the device, which is controlled separately by unlinkQueue(). Destroy
+         * all alpaka events, queues and buffers before the native device handle is released.
          *
          * @param nativeHandle api native device handle
          */

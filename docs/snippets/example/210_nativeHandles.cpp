@@ -43,38 +43,44 @@ TEST_CASE("generic native device and queue, use cuda", "[docs]")
         uint32_t const nativeDevice = 0;
 
         auto selector = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
-        onHost::Device device = selector.linkDevice(nativeDevice, true);
+        onHost::Device device = selector.linkDevice(nativeDevice);
         // END-TUTORIAL-generic-device-handle
 
         // BEGIN-TUTORIAL-generic-queue-handle
-        // queueKind::nonBlocking and queueKind::Blocking are supported
-        onHost::Queue queue = device.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+        // queueKind::nonBlocking and queueKind::blocking are supported
+        onHost::Queue queue = device.linkQueue(nativeQueue, queueKind::nonBlocking);
         // END-TUTORIAL-generic-queue-handle
     }
 
     // BEGIN-TUTORIAL-queue-raii-linked
     {
         auto selector = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
-        onHost::Device device = selector.linkDevice(nativeDevice, true);
+        onHost::Device device = selector.linkDevice(nativeDevice);
 
-        onHost::Queue queue = device.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+        onHost::Queue queue = device.linkQueue(nativeQueue, queueKind::nonBlocking);
         /* The alpaka::Device and alpaka::Queue are going out of scope.
-         * There for the destructors call device and queue synchronize.
-         * The native device and stream are still valid. */
+         * Therefore, the destructors call device and queue synchronize before the alpaka handle destruction.
+         * The native device and stream remain valid. */
     }
     // END-TUTORIAL-queue-raii-linked
 
     // BEGIN-TUTORIAL-queue-raii-unlink
     {
         auto selector = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
-        onHost::Device device = selector.linkDevice(nativeDevice, true);
-
-        onHost::Queue queue = device.linkQueue(queueKind::nonBlocking, nativeQueue, false);
-        device.unlinkQueue(nativeQueue);
+        onHost::Device device = selector.linkDevice(nativeDevice);
+        {
+            onHost::Queue queue = device.linkQueue(nativeQueue, queueKind::nonBlocking);
+            device.unlinkQueue(nativeQueue);
+            /* The alpaka::Queue goes out of scope.
+             * Because it was unlinked, its destructor does not synchronize the native stream. */
+        }
+        /* You can unlink a device even if you still hold buffers created from the linked device.
+         * They are valid as long as the native handle is not destroy, destroying the native handle before is undefined
+         * behavior. The caller keeps owning the native handle and must not destroy it until this alpaka::Device is
+         * gone. */
         selector.unlinkDevice(nativeDevice);
-        /* The alpaka::Device and alpaka::Queue are going out of scope.
-         * Because the device and queue are not linked to the native types anymore,
-         * the destructor will not synchronize the native device or queue. */
+        /* The alpaka::Device goes out of scope.
+         * Because it was unlinked, its destructor does not synchronize the native device. */
     }
     // END-TUTORIAL-queue-raii-unlink
 
@@ -84,8 +90,8 @@ TEST_CASE("generic native device and queue, use cuda", "[docs]")
 TEST_CASE("native handle link - cuda", "[docs]")
 {
     // BEGIN-TUTORIAL-nativeCuda
-    auto sel = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
-    if(!sel.isAvailable())
+    auto selector = onHost::makeDeviceSelector(api::cuda, deviceKind::nvidiaGpu);
+    if(!selector.isAvailable())
         return;
 
     uint32_t const nativeDevice = 0;
@@ -95,19 +101,22 @@ TEST_CASE("native handle link - cuda", "[docs]")
     REQUIRE(cudaStreamCreateWithFlags(&nativeQueue, cudaStreamNonBlocking) == cudaSuccess);
 
     {
-        onHost::Device dev = sel.linkDevice(nativeDevice, true);
-        onHost::Queue q = dev.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+        onHost::Device dev = selector.linkDevice(nativeDevice);
+        {
+            onHost::Queue q = dev.linkQueue(nativeQueue, queueKind::nonBlocking);
 
-        Vec const extents = Vec{8u};
-        auto buffer = onHost::alloc<int>(dev, extents);
-        onHost::iota(q, 0, buffer);
-        auto host = onHost::allocHost<int>(extents);
-        onHost::memcpy(q, host, buffer);
-        onHost::wait(q);
-        CHECK(host[0] == 0);
+            Vec const extents = Vec{8u};
+            auto buffer = onHost::alloc<int>(dev, extents);
+            onHost::iota(q, 0, buffer);
+            auto host = onHost::allocHost<int>(extents);
+            onHost::memcpy(q, host, buffer);
+            onHost::wait(q);
+            CHECK(host[0] == 0);
 
-        dev.unlinkQueue(nativeQueue);
-        sel.unlinkDevice(nativeDevice);
+            dev.unlinkQueue(nativeQueue);
+        }
+        // All alpaka queues and buffers are destroyed; now the native device can be unlinked.
+        selector.unlinkDevice(nativeDevice);
     }
 
     // The alpaka handles are destroyed above; only now the native objects may be destroyed.
@@ -120,8 +129,8 @@ TEST_CASE("native handle link - cuda", "[docs]")
 TEST_CASE("native handle link - hip", "[docs]")
 {
     // BEGIN-TUTORIAL-nativeHip
-    auto sel = onHost::makeDeviceSelector(api::hip, deviceKind::amdGpu);
-    if(!sel.isAvailable())
+    auto selector = onHost::makeDeviceSelector(api::hip, deviceKind::amdGpu);
+    if(!selector.isAvailable())
         return;
 
     uint32_t const nativeDevice = 0;
@@ -131,19 +140,22 @@ TEST_CASE("native handle link - hip", "[docs]")
     REQUIRE(hipStreamCreateWithFlags(&nativeQueue, hipStreamNonBlocking) == hipSuccess);
 
     {
-        onHost::Device dev = sel.linkDevice(nativeDevice, true);
-        onHost::Queue q = dev.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+        onHost::Device dev = selector.linkDevice(nativeDevice);
+        {
+            onHost::Queue q = dev.linkQueue(nativeQueue, queueKind::nonBlocking);
 
-        Vec const extents = Vec{8u};
-        auto buffer = onHost::alloc<int>(dev, extents);
-        onHost::iota(q, 0, buffer);
-        auto host = onHost::allocHost<int>(extents);
-        onHost::memcpy(q, host, buffer);
-        onHost::wait(q);
-        CHECK(host[0] == 0);
+            Vec const extents = Vec{8u};
+            auto buffer = onHost::alloc<int>(dev, extents);
+            onHost::iota(q, 0, buffer);
+            auto host = onHost::allocHost<int>(extents);
+            onHost::memcpy(q, host, buffer);
+            onHost::wait(q);
+            CHECK(host[0] == 0);
 
-        dev.unlinkQueue(nativeQueue);
-        sel.unlinkDevice(nativeDevice);
+            dev.unlinkQueue(nativeQueue);
+        }
+        // All alpaka queues and buffers are destroyed; now the native device can be unlinked.
+        selector.unlinkDevice(nativeDevice);
     }
 
     // The alpaka handles are destroyed above; only now the native objects may be destroyed.
@@ -156,29 +168,32 @@ TEST_CASE("native handle link - hip", "[docs]")
 TEST_CASE("native handle link - oneapi", "[docs]")
 {
     // BEGIN-TUTORIAL-nativeOneApi
-    auto sel = onHost::makeDeviceSelector(api::oneApi, deviceKind::intelGpu);
-    if(!sel.isAvailable())
+    auto selector = onHost::makeDeviceSelector(api::oneApi, deviceKind::intelGpu);
+    if(!selector.isAvailable())
         return;
 
-    sycl::device const syclDevice{sycl::gpu_selector_v};
+    sycl::device const syclDevice{detail::SYCLDeviceSelector<deviceKind::IntelGpu>{}};
     sycl::context const syclContext{syclDevice};
     std::pair<sycl::device, sycl::context> const nativeDevice{syclDevice, syclContext};
     sycl::queue nativeQueue{syclContext, syclDevice, sycl::property::queue::in_order{}};
 
     {
-        onHost::Device dev = sel.linkDevice(nativeDevice, true);
-        onHost::Queue q = dev.linkQueue(queueKind::nonBlocking, nativeQueue, false);
+        onHost::Device dev = selector.linkDevice(nativeDevice);
+        {
+            onHost::Queue q = dev.linkQueue(nativeQueue, queueKind::nonBlocking);
 
-        Vec const extents = Vec{8u};
-        auto buffer = onHost::alloc<int>(dev, extents);
-        onHost::iota(q, 0, buffer);
-        auto host = onHost::allocHost<int>(extents);
-        onHost::memcpy(q, host, buffer);
-        onHost::wait(q);
-        CHECK(host[0] == 0);
+            Vec const extents = Vec{8u};
+            auto buffer = onHost::alloc<int>(dev, extents);
+            onHost::iota(q, 0, buffer);
+            auto host = onHost::allocHost<int>(extents);
+            onHost::memcpy(q, host, buffer);
+            onHost::wait(q);
+            CHECK(host[0] == 0);
 
-        dev.unlinkQueue(nativeQueue);
-        sel.unlinkDevice(nativeDevice);
+            dev.unlinkQueue(nativeQueue);
+        }
+        // All alpaka queues and buffers are destroyed; now the native device can be unlinked.
+        selector.unlinkDevice(nativeDevice);
     }
     // END-TUTORIAL-nativeOneApi
 }

@@ -3,12 +3,13 @@ Using Native Backend Handles
 
 *alpaka* devices and queues are created by *alpaka* through :ref:`device selection <device-selection>` and the ``makeQueue`` method of a ``Device`` object.
 Applications that already manage a vendor context and its streams, such as PyTorch, or that exchange work with a third-party library, need to reuse the existing native objects instead.
-Linking already existing devices or queues also simplify porting existing CUDA/HIP applications to alpaka.
+Linking already existing devices or queues also simplifies porting existing CUDA/HIP applications to alpaka.
 Creating a second context or stream for the same device breaks the ordering the application established and adds a context switch that is easy to avoid.
 The link API adopts an existing native device, stream or queue, so that *alpaka* objects can operate on them.
 
 .. hint::
     There is **no** native handle for the host API, and the ``link*`` methods are therefore not available for it.
+    The CPU/OpenMP backends expose no link or unlink API.
 
 Linking a device
 ----------------
@@ -26,11 +27,13 @@ For CUDA and HIP the native device is the device ordinal, for SYCL it is a pair 
 Linking a queue
 ---------------
 
-*alpaka* takes a native stream or queue and wrap it into an *alpaka* object that manages synchronization.
+*alpaka* takes a native stream or queue and wraps it into an *alpaka* object that manages synchronization.
 The native stream or queue must be asynchronous.
 The queue kinds ``queueKind::blocking`` and ``queueKind::nonBlocking`` are supported.
-Therefore, if the queue type is set to ``queueKind::blocking``, *alpaka* performs synchronization after
-each *alpaka* API call, even if the underlying native stream is asynchronous.
+Therefore, if the queue type is set to ``queueKind::blocking``, *alpaka* performs synchronization after each *alpaka* API call, even if the underlying native stream is asynchronous.
+
+Pass the native queue handle first, followed by the same queue policies as ``makeQueue``.
+The overload without policies links the queue with the default policies, that is non-blocking with timing disabled.
 
 .. literalinclude:: ../../snippets/example/210_nativeHandles.cpp
    :language: cpp
@@ -45,18 +48,16 @@ The caller owns the native stream or queue.
     Linking the CUDA/HIP legacy default stream is not allowed.
 
 .. hint::
-    The ``getNativeHandle`` accessors on the *alpaka* device and queue still return the native objects, so you can pass them to vendor libraries at any point.
+    The ``getNativeHandle`` accessors on the *alpaka* device and queue still return the native objects, so you can pass them to vendor libraries.
 
 
 Lifetime and synchronization
 ----------------------------
 
-The *alpaka* device and the *queue* wrap around the native device and the native queue.
+The *alpaka* device and the *alpaka* queue wrap the native device and the native queue.
 The native handle must remain in existence longer than any *alpaka* handle that references it.
-In addition, the *alpaka* device and the *alpaka* queue apply their properties to the native device
-and the native queue.
-For example, when an ``alpaka::Device`` or ``alpaka::Queue`` object is destroyed, it calls the
-synchronization function for the associated native device and stream.
+In addition, the *alpaka* device and the *alpaka* queue apply their properties to the native device and the native queue.
+For example, when an ``onHost::Device`` or ``onHost::Queue`` object is destroyed, it calls the synchronization function for the associated native device and stream.
 
 .. literalinclude:: ../../snippets/example/210_nativeHandles.cpp
    :language: cpp
@@ -65,9 +66,8 @@ synchronization function for the associated native device and stream.
    :dedent:
 
 
-This behavior applies as long as an ``alpaka::Device`` or ``alpaka::Queue`` is associated with a native type.
-To avoid synchronization when the ``alpaka::Device`` or ``alpaka::Queue`` is detroyed, you must first
-unlink the native type.
+This behavior applies as long as an ``onHost::Device`` or ``onHost::Queue`` is associated with a native type.
+To avoid synchronization when the ``onHost::Device`` or ``onHost::Queue`` is detroyed, you must first unlink the native type.
 
 .. literalinclude:: ../../snippets/example/210_nativeHandles.cpp
    :language: cpp
@@ -75,27 +75,24 @@ unlink the native type.
    :end-before: END-TUTORIAL-queue-raii-unlink
    :dedent:
 
-Even if you have removed the link to ``alpaka::Device`` or ``alpaka::Queue``, you can still call the
-native functions for device synchronization and stream synchronization for the native types.
-All tasks including those queued via ``alpaka::Device`` or ``alpaka::Queue`` will be synchronized.
+Even if you have removed the link to ``onHost::Device`` or ``onHost::Queue``, you can still call the native functions for device synchronization and stream synchronization for the native types.
+All tasks including those queued via ``onHost::Device`` or ``onHost::Queue`` will be synchronized.
 
-**Important:** When an ``alpaka::Device`` or ``alpaka::Queue`` is destroyed, the underlying native type
-is not destroyed, regardless of whether it was still linked or had already been unlinked.
+**Important:** When an ``onHost::Device`` or ``onHost::Queue`` is destroyed, the underlying native type
+is never destroyed, regardless of whether it was still linked or had already been unlinked.
 
 .. hint::
 
     An unlinked device or queue still refers to the native type.
     Therefore, you can still enqueue new tasks.
-    Only control functions such as ``alpaka::wait()`` no longer work.
-    For example, if you have registered a queue in an asynchronous host function,
-    you can enqueue new tasks at any time.
+    For example, if you have captured a queue in an asynchronous host function, you can enqueue new tasks at any time.
+    Depending on the vendor implementation, an unlinked queue may be ignored when calling wait() on the device to which the queue belongs.
 
 .. warning::
 
     ``unlinkDevice()`` and ``unlinkQueue()`` are asynchronous functions.
     Without manual synchronization before unlinking, the device or queue will be in an undefined state.
-    After calling the unlink function, the only way to achieve a defined state is to use native functions
-    for the respective native type.
+    After calling the unlink function, the only way to achieve a defined state is to use native functions for the respective native type.
 
 
 Backend notes
