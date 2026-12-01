@@ -32,6 +32,8 @@ namespace alpaka::onAcc::cpu::detail
             //! Offset to the next meta data header, relative to m_mem.
             //! To access the meta data header the offset must by aligned first.
             std::uint32_t offset = 0u;
+            //! Size of the data chunk in bytes.
+            std::uint32_t bytes = 0u;
         };
 
         static constexpr std::uint32_t metaDataSize = sizeof(MetaData);
@@ -54,10 +56,11 @@ namespace alpaka::onAcc::cpu::detail
             // Update meta data with id and offset for the allocated variable.
             meta->id = id;
             meta->offset = m_allocdBytes;
+            meta->bytes = sizeof(T);
         }
 
         template<typename T>
-        void allocDynamic(size_t id, uint32_t numBytes) const
+        auto allocDynamic(size_t id, uint32_t numBytes) const -> T*
         {
             // Add meta data chunk in front of the user data
             m_allocdBytes = varChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
@@ -71,6 +74,9 @@ namespace alpaka::onAcc::cpu::detail
             // Update meta data with id and offset for the allocated variable.
             meta->id = id;
             meta->offset = m_allocdBytes;
+            meta->bytes = numBytes;
+
+            return reinterpret_cast<T*>(&data()[m_allocdBytes - numBytes]);
         }
 
         //! Give the pointer to an exiting variable
@@ -96,7 +102,7 @@ namespace alpaka::onAcc::cpu::detail
                 off = metaDataPtr->offset;
 
                 if(metaDataPtr->id == id)
-                    return reinterpret_cast<T*>(&data()[off - sizeof(T)]);
+                    return reinterpret_cast<T*>(&data()[off - metaDataPtr->bytes]);
             }
 
             // Variable not found.
@@ -104,6 +110,8 @@ namespace alpaka::onAcc::cpu::detail
         }
 
         //! Get last allocated variable.
+        //!
+        //! Only valid when the last allocated chunk is exactly sizeof(T), which holds for the static allocations.
         template<typename T>
         auto getLatestVarPtr() const -> T*
         {
@@ -119,7 +127,7 @@ namespace alpaka::onAcc::cpu::detail
         //! Byte offset to the end of the memory chunk
         //!
         //! Calculate bytes required to store a type with a aligned starting address in m_mem.
-        //! Start offset to the origin of the user data chunk can be calculated with `result - sizeof(T)`.
+        //! The start offset to the origin of the user data chunk is `result - numBytes`.
         //! The padding is always before the origin of the user data chunk and can be zero byte.
         //!
         //! \tparam T type should fit into the chunk

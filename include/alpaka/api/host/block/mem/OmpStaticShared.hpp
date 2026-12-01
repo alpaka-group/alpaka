@@ -59,7 +59,7 @@ namespace alpaka::onAcc
 
 #    pragma omp barrier
                     // lookup for the data chunk allocated by the master thread
-                    data = Base::template getLatestVarPtr<T>();
+                    data = Base::template getVarPtr<T>(T_unique);
                 }
                 ALPAKA_ASSERT(data != nullptr);
                 return data;
