@@ -166,6 +166,43 @@ namespace alpaka::onHost::trait
     };
 } // namespace alpaka::onHost::trait
 
+struct DynSharedMemNoOverlap
+{
+    static constexpr uint32_t numElements = 64u;
+    uint32_t dynSharedMemBytes = numElements * sizeof(uint32_t);
+
+    template<typename T>
+    ALPAKA_FN_ACC void operator()(T const& acc, auto result, auto ran) const
+    {
+        // the dynamic chunk is allocated first, the guard variable right behind it
+        auto* dyn = getDynSharedMem<uint32_t>(acc);
+        auto* dyn2 = getDynSharedMem<uint32_t>(acc);
+        auto& guard = declareSharedVar<uint32_t, uniqueId()>(acc);
+
+        for([[maybe_unused]] auto idx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{1u}))
+            guard = 0xdead'beefu;
+
+        onAcc::syncBlockThreads(acc);
+
+        // fill through the pointer of the second lookup, which goes through getVarPtr
+        for([[maybe_unused]] auto idx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{1u}))
+        {
+            for(uint32_t i = 0; i < numElements; ++i)
+                dyn2[i] = 0xffff'ffffu;
+        }
+
+        onAcc::syncBlockThreads(acc);
+
+        // a failing block clears the result flag, every block counts itself in ran
+        for([[maybe_unused]] auto idx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{1u}))
+        {
+            if(guard != 0xdead'beefu || dyn != dyn2)
+                result[0] = false;
+            onAcc::atomicAdd(acc, &ran[0], 1u);
+        }
+    }
+};
+
 TEMPLATE_LIST_TEST_CASE("block shared alias", "[SharedMem]", TestApis)
 {
     auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
@@ -198,6 +235,36 @@ TEMPLATE_LIST_TEST_CASE("block shared alias", "[SharedMem]", TestApis)
         alpaka::onHost::wait(queue);
         CHECK(hBuff[0] == true);
     }
+}
+
+TEMPLATE_LIST_TEST_CASE("block shared dynamic memory does not overlap", "[SharedMem]", TestApis)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    onHost::Queue queue = device.makeQueue();
+    // 64 frames: one block on CpuSerial, 64 block executions with per-worker reuse on OMP/TBB
+    constexpr Vec numBlocks = Vec{64u};
+    constexpr Vec blockExtent = Vec{1u};
+
+    auto dResult = onHost::alloc<bool>(device, Vec{1u});
+    auto dRan = onHost::alloc<uint32_t>(device, Vec{1u});
+    auto hResult = onHost::allocHostLike(dResult);
+    auto hRan = onHost::allocHostLike(dRan);
+    onHost::memset(queue, dResult, static_cast<uint8_t>(true));
+    onHost::memset(queue, dRan, 0u);
+    alpaka::onHost::wait(queue);
+
+    queue.enqueue(
+        onHost::FrameSpec{numBlocks, blockExtent, exec},
+        KernelBundle{DynSharedMemNoOverlap{}, dResult, dRan});
+    alpaka::onHost::memcpy(queue, hResult, dResult);
+    alpaka::onHost::memcpy(queue, hRan, dRan);
+    alpaka::onHost::wait(queue);
+
+    CHECK(hRan[0] >= 1u);
+    CHECK(hResult[0] == true);
 }
 
 template<typename T_Idx>
