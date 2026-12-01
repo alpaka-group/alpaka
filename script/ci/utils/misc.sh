@@ -89,7 +89,7 @@ retry_cmd() {
                 return 0
             fi
 
-            echo_yellow "[WARNING]: Attempt #${i} to run '$*' failed"
+            script_warn "Attempt #${i} to run '$*' failed"
             sleep "$wait_time"
         done
         if [[ -z ${RETRY_CONTINUE+x} ]] || [[ "${RETRY_CONTINUE}" != "ON" ]]; then
@@ -160,8 +160,58 @@ lazy_apt_update() {
     fi
 
     if [[ ! -f "${laze_update_file}" ]]; then
-        DEBIAN_FRONTEND=noninteractive retry_cmd apt update
+        retry_cmd sudo DEBIAN_FRONTEND=noninteractive apt update
         touch "${laze_update_file}"
+    fi
+}
+
+# Check if the apt packages are already installed.
+# If not, perform `lazy_apt_update` and `apt install`.
+#
+# Note: If all apt packages are already pre installed,
+# no error-prone `apt update` and `apt install` is executed.
+#
+# ATTENTION: If you add a new ppa call use
+# `DEBIAN_FRONTEND=noninteractive apt update` and
+# `DEBIAN_FRONTEND=noninteractive apt install` directly.
+lazy_apt_install() {
+    local installed_apt_packages
+    # a typical output line of apt list --installed is:
+    # readline-common/noble,now 8.2-4build1 all [installed,automatic]
+    # grep: checks for the installed word after the first `/`
+    # cut: takes everything before the first `/`
+    mapfile -t installed_apt_packages < <(apt list --installed 2>/dev/null |
+        grep -E '^[^/]*/.*installed' |
+        cut -d '/' -f 1)
+
+    local missing_packages=()
+
+    #local search_package
+    for search_package in "$@"; do
+        local package_is_installed=no
+        #local installed_package
+        for installed_package in "${installed_apt_packages[@]}"; do
+            if [[ "${installed_package}" == "${search_package}" ]]; then
+                package_is_installed=yes
+                break
+            fi
+        done
+        if [[ "${package_is_installed}" == no ]]; then
+            # deleting elements from an array is pretty complicated
+            # therefore do the opposite and add it
+            missing_packages+=("${search_package}")
+        fi
+    done
+
+    if ((${#missing_packages[@]} != 0)); then
+        script_warn "following packages are missing: ${missing_packages[*]}"
+        lazy_apt_update
+        quiet_run sudo DEBIAN_FRONTEND=noninteractive \
+            apt install \
+            --no-install-recommends -y \
+            "${missing_packages[@]}"
+    else
+        echo_green "Skip installing apt packages: $*"
     fi
 }
 

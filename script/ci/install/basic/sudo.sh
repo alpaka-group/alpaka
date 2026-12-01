@@ -22,7 +22,9 @@ if ! command -v sudo &>/dev/null; then
     if [[ "$APCI_OS_NAME" == "Linux" ]]; then
         install_msg "sudo"
 
-        lazy_apt_update
+        # We assume, that we are root.
+        # If not, there is no chance to install software in the container.
+        DEBIAN_FRONTEND=noninteractive retry_cmd apt update
         DEBIAN_FRONTEND=noninteractive quiet_run apt install --no-install-recommends -y sudo
     fi
 fi

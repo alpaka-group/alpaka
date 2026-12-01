@@ -22,8 +22,7 @@ if [[ "${APCI_TBB}" == "ON" ]]; then
 
     if [[ "$compiler_name" != "icpx" ]]; then
         install_msg "Intel TBB $compiler_version"
-        lazy_apt_update
-        quiet_run sudo DEBIAN_FRONTEND=noninteractive apt install -y libtbb-dev
+        lazy_apt_install libtbb-dev
     else
         echo_green "Use Intel TBB from OneAPI SDK"
     fi

@@ -57,6 +57,11 @@ script_msg() {
     echo_green "[SCRIPT]: " "$@"
 }
 
+# display a warning message in yellow
+script_warn() {
+    echo_yellow "[WARNING]: " "$@"
+}
+
 # display a error message in red
 error_msg() {
     echo_red "[ERROR]: " "$@"
