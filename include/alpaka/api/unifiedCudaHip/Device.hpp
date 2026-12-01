@@ -37,6 +37,15 @@ namespace alpaka::onHost
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::device);
                 ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::setDevice(idx));
+                /* This has the advantages: CUDA and HIP is not allocating the device when
+                 * you call `cudaSetDevice()` and if the device is set into the process exclusive mode and a second
+                 * process try to use the device the follow-up call will fail. By allocating a stream we know if the
+                 * device is usable and can clearly communicate it to the user.
+                 * The device allocation is now following alpaka 2.x behaviour where we did it since the beginning.
+                 */
+                typename ApiInterface::Stream_t defaultStream = {};
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::streamCreate(&defaultStream));
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::streamDestroy(defaultStream));
             }
 
             ~Device()
