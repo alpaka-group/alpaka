@@ -45,7 +45,7 @@ namespace alpaka::onAcc
             {
                 using Base = detail::SharedStorage<T_dataAlignBytes>;
 
-                auto* data = Base::template getVarPtr<T>(T_unique);
+                auto* data = Base::template getVarPtr<T>(T_unique, numBytes);
 
                 if(!data)
                 {
@@ -59,7 +59,7 @@ namespace alpaka::onAcc
 
 #    pragma omp barrier
                     // lookup for the data chunk allocated by the master thread
-                    data = Base::template getVarPtr<T>(T_unique);
+                    data = Base::template getVarPtr<T>(T_unique, numBytes);
                 }
                 ALPAKA_ASSERT(data != nullptr);
                 return data;
