@@ -29,7 +29,7 @@ if [[ "${APCI_SANITIZER_TSAN}" == "ON" ]]; then
     if [[ -z ${GITHUB_ACTIONS+x} ]] && [[ -z ${GITLAB_CI+x} ]]; then
         # local container
         if [[ ${rnd_bits} -gt 28 ]]; then
-            echo_yellow "[WARNING]: vm.mmap_rnd_bits is set to ${rnd_bits}. The TSAN may fail." \
+            script_warn "vm.mmap_rnd_bits is set to ${rnd_bits}. The TSAN may fail." \
                 "Run 'sudo sysctl vm.mmap_rnd_bits=28' on the host to fix the issue."
         fi
     else

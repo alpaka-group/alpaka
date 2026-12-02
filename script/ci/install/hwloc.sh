@@ -34,12 +34,8 @@ if [[ "${APCI_HWLOC}" == "ON" ]]; then
         esac
     fi
 
-    if dpkg -s "${hwloc_package_list[@]}" >/dev/null 2>&1; then
-        echo_yellow "hwloc is already installed via apt. Skip installation."
-    else
-        lazy_apt_update
-        quiet_run sudo DEBIAN_FRONTEND=noninteractive apt install -y "${hwloc_package_list[@]}"
-    fi
+    lazy_apt_install "${hwloc_package_list[@]}"
+
     echo_run which pkg-config
     echo "hwloc version: $(pkg-config --modversion hwloc)"
     echo_run dpkg -L libhwloc-dev

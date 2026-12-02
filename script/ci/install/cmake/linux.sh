@@ -33,7 +33,7 @@ else
         if ! RETRY_CONTINUE=ON ci_wget \
             https://cmake.org/files/v"${_cmake_ver_major}"."${_cmake_ver_minor}"/"${_cmake_pkg_file_name}" \
             "${_cmake_tmp_dir}/${_cmake_pkg_file_name}"; then
-            echo_yellow "[WARNING]: use github.com mirror to download CMake"
+            script_warn "use github.com mirror to download CMake"
             ci_wget "https://github.com/Kitware/CMake/releases/download/v${APCI_CMAKE}/${_cmake_pkg_file_name}" \
                 "${_cmake_tmp_dir}/${_cmake_pkg_file_name}"
         fi

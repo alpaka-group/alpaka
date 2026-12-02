@@ -43,5 +43,5 @@ lazy_apt_update
 # calls cmake configure as subprocess and does not respect the generator of the parent cmake
 # ninja for cmake build
 _basic_apps=(software-properties-common wget gnupg2 git ninja-build)
-quiet_run sudo DEBIAN_FRONTEND=noninteractive apt install --no-install-recommends -y "${_basic_apps[@]}"
+lazy_apt_install "${_basic_apps[@]}"
 unset _basic_apps
