@@ -39,7 +39,8 @@ namespace alpaka::onAcc
 
                 if(!data)
                 {
-                    data = Base::template allocDynamic<T>(T_unique, numBytes);
+                    Base::template allocDynamic<T>(T_unique, numBytes);
+                    data = Base::template getLatestVarPtr<T>(numBytes);
                 }
                 ALPAKA_ASSERT(data != nullptr);
                 return data;
