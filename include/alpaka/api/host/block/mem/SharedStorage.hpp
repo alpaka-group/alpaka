@@ -57,7 +57,7 @@ namespace alpaka::onAcc::cpu::detail
         }
 
         template<typename T>
-        auto allocDynamic(size_t id, uint32_t numBytes) const -> T*
+        void allocDynamic(size_t id, uint32_t numBytes) const
         {
             // Add meta data chunk in front of the user data
             m_allocdBytes = varChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
@@ -71,8 +71,6 @@ namespace alpaka::onAcc::cpu::detail
             // Update meta data with id and offset for the allocated variable.
             meta->id = id;
             meta->offset = m_allocdBytes;
-
-            return reinterpret_cast<T*>(&data()[m_allocdBytes - numBytes]);
         }
 
         //! Give the pointer to an exiting variable
@@ -108,11 +106,11 @@ namespace alpaka::onAcc::cpu::detail
 
         //! Get last allocated variable.
         //!
-        //! Only valid when the last allocated chunk is exactly sizeof(T), which holds for the static allocations.
+        //! @param numBytes size of the variable's data chunk: sizeof(T), or the numBytes passed to allocDynamic()
         template<typename T>
-        auto getLatestVarPtr() const -> T*
+        auto getLatestVarPtr(std::uint32_t numBytes = sizeof(T)) const -> T*
         {
-            return reinterpret_cast<T*>(&data()[m_allocdBytes - sizeof(T)]);
+            return reinterpret_cast<T*>(&data()[m_allocdBytes - numBytes]);
         }
 
     private:
