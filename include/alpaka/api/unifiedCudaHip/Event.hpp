@@ -71,10 +71,10 @@ namespace alpaka::onHost
          *   kComplete   the event was recorded, and the runtime has reported it as complete.
          *
          * The state that alpaka tracks stays consistent when record(), isEventComplete(), wait(), streamWait(),
-         * getNativeHandle(), cachedPending() and cachedComplete() are called from different threads at the same time.
-         * This relies on thread safety in the underlying runtime ability to record an event (cudaEventRecord,
-         * hipEventRecord) while another thread queries it or waits for it (cudaEventQuery, hipEventQuery,
-         * cudaEventSynchronize, hipEventSynchronize).
+         * getNativeHandle(), empty(), cachedPending() and cachedComplete() are called from different threads at the
+         * same time. This relies on thread safety in the underlying runtime ability to record an event
+         * (cudaEventRecord, hipEventRecord) while another thread queries it or waits for it (cudaEventQuery,
+         * hipEventQuery, cudaEventSynchronize, hipEventSynchronize).
          *
          * The object is aligned to a cache line. Its state is read by every thread that queries or waits for the
          * event, and written by every thread that records it, and by the first one that finds it complete after each
@@ -163,6 +163,17 @@ namespace alpaka::onHost
             bool operator!=(Event const& other) const
             {
                 return !(*this == other);
+            }
+
+            /** @return Whether the event was never recorded.
+             *
+             * Only alpaka keeps track of this: for the runtime an event that was never recorded is complete.
+             * Returns false once the native handle of the event has been given out, as the event may then have been
+             * recorded without alpaka knowing.
+             */
+            [[nodiscard]] bool empty() const noexcept
+            {
+                return state() == kEmpty;
             }
 
             /** @return Whether the event was recorded and alpaka has not yet seen it complete.

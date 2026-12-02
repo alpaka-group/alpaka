@@ -1097,6 +1097,7 @@ TEMPLATE_LIST_TEST_CASE("event state: a new event is empty", "", TestApis)
         using Event = std::remove_cvref_t<decltype(impl)>;
 
         REQUIRE(Access::state(impl) == Event::kEmpty);
+        REQUIRE(impl.empty());
         REQUIRE(not impl.cachedPending());
         REQUIRE(not impl.cachedComplete());
         REQUIRE(event.isComplete());
@@ -1125,6 +1126,7 @@ TEMPLATE_LIST_TEST_CASE("event state: an event is pending until it is seen compl
             QueueBlocker blocker(queue);
             queue.enqueue(event);
             REQUIRE(Access::state(impl) == Event::kPending);
+            REQUIRE(not impl.empty());
             REQUIRE(impl.cachedPending());
             REQUIRE(not impl.cachedComplete());
             REQUIRE(event.isComplete() == false);
@@ -1136,6 +1138,7 @@ TEMPLATE_LIST_TEST_CASE("event state: an event is pending until it is seen compl
         REQUIRE(Access::state(impl) == Event::kPending);
         REQUIRE(event.isComplete());
         REQUIRE(Access::state(impl) == Event::kComplete);
+        REQUIRE(not impl.empty());
         REQUIRE(not impl.cachedPending());
         REQUIRE(impl.cachedComplete());
         REQUIRE(event.isComplete());
@@ -1181,6 +1184,7 @@ TEMPLATE_LIST_TEST_CASE("event state: the state is unknown after the native hand
         // once the native handle is out, the event can be recorded without alpaka noticing
         [[maybe_unused]] auto const handle = event.getNativeHandle();
         REQUIRE(Access::state(impl) == Event::kUnknown);
+        REQUIRE(not impl.empty());
         REQUIRE(not impl.cachedPending());
         REQUIRE(not impl.cachedComplete());
 
@@ -1244,6 +1248,7 @@ TEMPLATE_LIST_TEST_CASE("event state: overlapping records", "", TestApis)
         REQUIRE(Access::state(impl) == Event::kWorking + 1u);
         Access::recordBegin(impl); // C
         REQUIRE(Access::state(impl) == Event::kWorking + 2u);
+        REQUIRE(not impl.empty());
         REQUIRE(not impl.cachedPending());
         REQUIRE(not impl.cachedComplete());
         Access::recordEnd(impl); // C
