@@ -1,4 +1,4 @@
-/* Copyright 2024 René Widera
+/* Copyright 2024 René Widera, Tim Hanel
  * SPDX-License-Identifier: MPL-2.0
  */
 #pragma once
@@ -259,7 +259,9 @@ namespace alpaka::onHost
             bool launchedWidthFrameSpec,
             typename TKernelBundle,
             typename T_OptimizedThreadSpec>
-        __global__ void gpuKernel(TKernelBundle const kernelBundle, T_OptimizedThreadSpec const optimizedThreadSpec)
+        __device__ ALPAKA_FN_INLINE void gpuKernelBody(
+            TKernelBundle const& kernelBundle,
+            T_OptimizedThreadSpec const& optimizedThreadSpec)
         {
             constexpr auto warpSizeValue = alpaka::onAcc::unifiedCudaHip::internal::WarpSize::Get<T_DeviceKind>{}();
             auto acc = onAcc::Acc{
@@ -275,6 +277,52 @@ namespace alpaka::onHost
             };
             kernelBundle(acc);
         }
+
+        /** GPU kernel entry point
+         *
+         * gpuKernelMaxThreads is used if the number of threads per block is known at compile time, the number of
+         * threads is applied as launch bounds.
+         * @{
+         */
+        template<
+            alpaka::concepts::Api T_Api,
+            alpaka::concepts::DeviceKind T_DeviceKind,
+            alpaka::concepts::Executor T_Executor,
+            bool launchedWidthFrameSpec,
+            typename TKernelBundle,
+            typename T_OptimizedThreadSpec>
+        __global__ void gpuKernel(TKernelBundle const kernelBundle, T_OptimizedThreadSpec const optimizedThreadSpec)
+        {
+            gpuKernelBody<
+                T_Api,
+                T_DeviceKind,
+                T_Executor,
+                launchedWidthFrameSpec,
+                TKernelBundle,
+                T_OptimizedThreadSpec>(kernelBundle, optimizedThreadSpec);
+        }
+
+        template<
+            uint32_t T_maxThreadsPerBlock,
+            alpaka::concepts::Api T_Api,
+            alpaka::concepts::DeviceKind T_DeviceKind,
+            alpaka::concepts::Executor T_Executor,
+            bool launchedWidthFrameSpec,
+            typename TKernelBundle,
+            typename T_OptimizedThreadSpec>
+        __global__ void __launch_bounds__(T_maxThreadsPerBlock)
+            gpuKernelMaxThreads(TKernelBundle const kernelBundle, T_OptimizedThreadSpec const optimizedThreadSpec)
+        {
+            gpuKernelBody<
+                T_Api,
+                T_DeviceKind,
+                T_Executor,
+                launchedWidthFrameSpec,
+                TKernelBundle,
+                T_OptimizedThreadSpec>(kernelBundle, optimizedThreadSpec);
+        }
+
+        /** @} */
 
         ALPAKA_FN_HOST auto convertVecToUniformCudaHipDim(alpaka::concepts::Vector auto const& vec) -> dim3
         {
@@ -358,13 +406,29 @@ namespace alpaka::onHost
                 // thread spec which is only holding data if the dimension is larger than 3u
                 auto optimizedThreadSpec = ThreadSpecType(threadSpec.getNumBlocks(), threadSpec.getNumThreads());
 
-                auto kernelName = gpuKernel<
-                    ALPAKA_TYPEOF(getApi(queue)),
-                    ALPAKA_TYPEOF(getDeviceKind(queue)),
-                    T_Executor,
-                    launchedWidthFrameSpec,
-                    T_KernelBundle,
-                    ALPAKA_TYPEOF(optimizedThreadSpec)>;
+                using ApiType = ALPAKA_TYPEOF(getApi(queue));
+                using DeviceKindType = ALPAKA_TYPEOF(getDeviceKind(queue));
+                using OptimizedThreadSpecType = ALPAKA_TYPEOF(optimizedThreadSpec);
+                auto kernelName = []()
+                {
+                    if constexpr(alpaka::concepts::CVector<T_NumThreads>)
+                        return gpuKernelMaxThreads<
+                            static_cast<uint32_t>(T_NumThreads{}.product()),
+                            ApiType,
+                            DeviceKindType,
+                            T_Executor,
+                            launchedWidthFrameSpec,
+                            T_KernelBundle,
+                            OptimizedThreadSpecType>;
+                    else
+                        return gpuKernel<
+                            ApiType,
+                            DeviceKindType,
+                            T_Executor,
+                            launchedWidthFrameSpec,
+                            T_KernelBundle,
+                            OptimizedThreadSpecType>;
+                }();
 
                 uint32_t blockDynSharedMemBytes = onHost::getDynSharedMemBytes(threadSpec, kernelBundle);
 
