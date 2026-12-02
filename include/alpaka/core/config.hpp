@@ -107,6 +107,15 @@
 #    endif
 #endif
 
+// PPC
+#if !defined(ALPAKA_ARCH_PPC)
+#    if defined(__powerpc__) || defined(__powerpc64__) || defined(__ppc__) || defined(__ppc64__) || defined(_ARCH_PPC)
+#        define ALPAKA_ARCH_PPC 1
+#    else
+#        define ALPAKA_ARCH_PPC 0
+#    endif
+#endif
+
 /** NVIDIA device compile
  *
  * * The version on the host side will always be ALPAKA_VERSION_NUMBER_NOT_AVAILABLE.
