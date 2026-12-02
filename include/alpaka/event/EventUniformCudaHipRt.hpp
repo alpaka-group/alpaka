@@ -31,7 +31,7 @@ namespace alpaka
         public:
             ALPAKA_FN_HOST EventUniformCudaHipImpl(DevUniformCudaHipRt<TApi> const& dev, bool bBusyWait)
                 : m_dev(dev)
-                , m_UniformCudaHipEvent()
+                , m_nativeEvent()
             {
                 ALPAKA_DEBUG_MINIMAL_LOG_SCOPE;
 
@@ -48,7 +48,7 @@ namespace alpaka
                 //   Events created with this flag specified and the cuda/hip-EventBlockingSync flag not specified
                 //   will provide the best performance when used with cudaStreamWaitEvent() and cudaEventQuery().
                 ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(TApi::eventCreateWithFlags(
-                    &m_UniformCudaHipEvent,
+                    &m_nativeEvent,
                     (bBusyWait ? TApi::eventDefault : TApi::eventBlockingSync) | TApi::eventDisableTiming));
             }
 
@@ -63,19 +63,19 @@ namespace alpaka
                 // called, the function will return immediately and the resources associated with event will be
                 // released automatically once the device has completed event.
                 // -> No need to synchronize here.
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(TApi::eventDestroy(m_UniformCudaHipEvent));
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(TApi::eventDestroy(m_nativeEvent));
             }
 
             [[nodiscard]] auto getNativeHandle() const noexcept
             {
-                return m_UniformCudaHipEvent;
+                return m_nativeEvent;
             }
 
         public:
             DevUniformCudaHipRt<TApi> const m_dev; //!< The device this event is bound to.
 
         private:
-            typename TApi::Event_t m_UniformCudaHipEvent;
+            typename TApi::Event_t m_nativeEvent;
         };
     } // namespace uniform_cuda_hip::detail
 
