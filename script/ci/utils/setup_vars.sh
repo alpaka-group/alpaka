@@ -87,6 +87,10 @@ if [[ -n ${GITHUB_ACTIONS+x} ]]; then
         fi
     fi
     export APCI_OMP
+
+    # There is no job generator, which set the environment variables.
+    # Also GitHub Actions uses sh by default. Therefore source is not working in the yaml code.
+    source "${APCI_ALPAKA_ROOT}/script/job_generator/src/alpaka_bashi/spack.env"
 fi
 
 if [[ -n ${GITLAB_CI+x} ]]; then
@@ -143,4 +147,10 @@ if [[ -n ${GITLAB_CI+x} ]]; then
         fi
     fi
     export APCI_CUDA_SM_LEVEL
+fi
+
+# In each case, we assume the user wants to use spack to install packages.
+# Therefore an explicit disabling is required.
+if [[ -z ${APCI_FAKE_SPACK+x} ]]; then
+    export APCI_FAKE_SPACK=OFF
 fi
