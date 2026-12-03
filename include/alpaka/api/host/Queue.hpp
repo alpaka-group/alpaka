@@ -212,9 +212,11 @@ namespace alpaka::onHost
 
             friend struct internal::Enqueue;
 
-            template<alpaka::onHost::concepts::ThreadSpec T_ThreadSpec>
-            void enqueue(T_ThreadSpec const& threadSpec, auto const& kernelBundle)
+            void enqueue(alpaka::concepts::LaunchPolicyList auto const& launchPolicyList, auto const& kernelBundle)
+                requires onHost::concepts::ThreadSpec<typename ALPAKA_TYPEOF(launchPolicyList)::SpecType>
             {
+                using LaunchPolicyListType = ALPAKA_TYPEOF(launchPolicyList);
+                auto const& threadSpec = launchPolicyList.getSpec();
                 static_assert(
                     ALPAKA_TYPEOF(threadSpec)::getExecutor() != exec::anyExecutor,
                     "'exec::anyExecutor' can not be used to enqueue an kernel.");
@@ -228,24 +230,27 @@ namespace alpaka::onHost
                 submit(
                     [kernelBundle, threadSpec, deviceKind, numIdx = m_numaIdx, setThreadAffinity]()
                     {
-                        auto moreLayer = Dict{
-                            DictEntry(object::launchedWidthFrameSpec, std::false_type{}),
-                            DictEntry(object::api, api::host),
-                            DictEntry(object::deviceKind, deviceKind),
-                            DictEntry(object::exec, threadSpec.getExecutor())};
+                        auto moreLayer = joinDict(
+                            Dict{
+                                DictEntry(object::launchedWidthFrameSpec, std::false_type{}),
+                                DictEntry(object::api, api::host),
+                                DictEntry(object::deviceKind, deviceKind),
+                                DictEntry(object::exec, threadSpec.getExecutor())},
+                            LaunchPolicyListType::getAccDict());
                         onAcc::Acc acc = makeAcc(threadSpec, numIdx, setThreadAffinity);
                         acc(kernelBundle, moreLayer);
                     });
             }
 
-            template<alpaka::onHost::concepts::FrameSpec T_FrameSpec>
-            void enqueue(T_FrameSpec const& frameSpec, auto const& kernelBundle)
+            void enqueue(alpaka::concepts::LaunchPolicyList auto const& launchPolicyList, auto const& kernelBundle)
+                requires onHost::concepts::FrameSpec<typename ALPAKA_TYPEOF(launchPolicyList)::SpecType>
             {
+                using LaunchPolicyListType = ALPAKA_TYPEOF(launchPolicyList);
                 static_assert(
-                    ALPAKA_TYPEOF(frameSpec)::getExecutor() != exec::anyExecutor,
+                    LaunchPolicyListType::SpecType::getExecutor() != exec::anyExecutor,
                     "'exec::anyExecutor' can not be used to enqueue an kernel.");
                 ALPAKA_LOG_FUNCTION(onHost::logger::kernel + onHost::logger::queue);
-                auto adjustedThreadSpec = internal::adjustThreadSpec(*m_device.get(), frameSpec, kernelBundle);
+                auto adjustedThreadSpec = internal::adjustThreadSpec(*m_device.get(), launchPolicyList, kernelBundle);
                 auto deviceKind = alpaka::getDeviceKind(m_device);
 
                 /* Only set the thread affinity if we use a blocking queue, else the affinity is already set in the
@@ -255,11 +260,13 @@ namespace alpaka::onHost
                 submit(
                     [kernelBundle, adjustedThreadSpec, deviceKind, numIdx = m_numaIdx, setThreadAffinity]()
                     {
-                        auto moreLayer = Dict{
-                            DictEntry(object::launchedWidthFrameSpec, std::true_type{}),
-                            DictEntry(object::api, api::host),
-                            DictEntry(object::deviceKind, deviceKind),
-                            DictEntry(object::exec, adjustedThreadSpec.getExecutor())};
+                        auto moreLayer = joinDict(
+                            Dict{
+                                DictEntry(object::launchedWidthFrameSpec, std::true_type{}),
+                                DictEntry(object::api, api::host),
+                                DictEntry(object::deviceKind, deviceKind),
+                                DictEntry(object::exec, adjustedThreadSpec.getExecutor())},
+                            LaunchPolicyListType::getAccDict());
                         onAcc::Acc acc = makeAcc(adjustedThreadSpec, numIdx, setThreadAffinity);
                         acc(kernelBundle, moreLayer);
                     });

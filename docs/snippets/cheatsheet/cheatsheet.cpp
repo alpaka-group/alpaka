@@ -1,4 +1,4 @@
-/* Copyright 2025 René Widera
+/* Copyright 2025 René Widera, Tim Hanel
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -408,6 +408,17 @@ auto main() -> int
                     onHost::FrameSpec{frameSpec.getNumFrames(), frameSpec.getFrameExtents(), executor},
                     KernelBundle{kernel, kernelArgs...});
                 // END-CHEATSHEET-enqueueKernel
+
+                // BEGIN-CHEATSHEET-launchPolicyList
+                // the thread or frame specification is part of the launch policies, the policies can be supplied in
+                // any order
+                queue.enqueue(
+                    onHost::LaunchPolicyList{
+                        frameSpec,
+                        onHost::hint::MaxThreadsPerBlock{CVec<uint32_t, 256u>{}},
+                        onHost::hint::MinWarpsPerMultiprocessor{CVec<uint32_t, 16u>{}}},
+                    KernelBundle{kernel, kernelArgs...});
+                // END-CHEATSHEET-launchPolicyList
             };
             unused(foo);
         }

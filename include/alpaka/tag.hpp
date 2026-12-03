@@ -52,6 +52,12 @@ namespace alpaka
 
         ALPAKA_TAG(dynSharedMemBytes);
 
+        /** compile time vector of onHost::hint::MaxThreadsPerBlock the kernel is launched with */
+        ALPAKA_TAG(maxThreadsPerBlock);
+
+        /** compile time vector of onHost::hint::MinWarpsPerMultiprocessor the kernel is launched with */
+        ALPAKA_TAG(minWarpsPerMultiprocessor);
+
         struct WarpSize
         {
         };
