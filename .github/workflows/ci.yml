@@ -48,9 +48,9 @@ jobs:
           - { compiler: gcc, version: "14", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env : {APCI_DEVICE_COMPILER: gcc@14, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0",
-              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
+              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON, APCI_FAKE_SPACK: ON} }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0" , simd: "EMULATION", hwloc: "no",
-              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.25.1, APCI_RUN_CTEST: ON} }
+              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.25.1, APCI_RUN_CTEST: ON, APCI_FAKE_SPACK: ON} }
           # clang host compiler
           - { compiler: clang, version: "17", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env : {APCI_DEVICE_COMPILER : clang@17, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
@@ -156,8 +156,10 @@ jobs:
 
       # Install base dependencies
       - name: Install base dependencies
-        run: |
-          "${APCI_ALPAKA_ROOT}/script/ci/install/basic.sh"
+        run: "${APCI_ALPAKA_ROOT}/script/ci/install/basic.sh"
+
+      - name: Install Spack
+        run: "${APCI_ALPAKA_ROOT}/script/ci/install/spack.sh"
 
       - name: Install CMake
         run: "${APCI_ALPAKA_ROOT}/script/ci/install/cmake.sh"
