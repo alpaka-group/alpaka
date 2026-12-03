@@ -1,4 +1,4 @@
-/* Copyright 2025 Simeon Ehrig, René Widera
+/* Copyright 2025 Simeon Ehrig, René Widera, Tim Hanel
  * SPDX-License-Identifier: MPL-2.0
  */
 
@@ -12,6 +12,10 @@
 #include "alpaka/core/syclConfig.hpp"
 #include "alpaka/onAcc/internal/globalMem.hpp"
 #include "alpaka/onHost/internal/interface.hpp"
+
+#include <cstddef>
+#include <type_traits>
+#include <utility>
 
 #if ALPAKA_LANG_ONEAPI
 
@@ -467,6 +471,75 @@ namespace alpaka::onHost::internal
             return std::make_pair(gridRange, optimizedThreadSpec);
         }
 
+#    if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
+        /** SYCL kernel functor attaching compile time kernel properties.
+         *
+         * The sub-group size is always attached because the sub-group size attribute of the kernel body is not
+         * applied to kernels with properties.
+         *
+         * @tparam T_Properties types of the additional sycl::ext::oneapi::experimental property values
+         */
+        template<uint32_t T_dim, uint32_t T_warpSize, typename T_KernelBody, typename... T_Properties>
+        struct SyclKernel
+        {
+            T_KernelBody kernelBody;
+
+            void operator()(sycl::nd_item<T_dim> workItem) const
+            {
+                kernelBody(workItem);
+            }
+
+            auto get(sycl::ext::oneapi::experimental::properties_tag) const
+            {
+                return sycl::ext::oneapi::experimental::properties{
+                    sycl::ext::oneapi::experimental::sub_group_size<T_warpSize>,
+                    T_Properties{}...};
+            }
+        };
+
+        /** Attach the required work-group size with one value per dimension of the SYCL range.
+         *
+         * @tparam T_NumThreads compile time number of threads per block with the dimension of the SYCL range
+         */
+        template<uint32_t T_dim, uint32_t T_warpSize, typename T_NumThreads, size_t... T_is>
+        auto makeSyclKernelHelper(std::index_sequence<T_is...>, auto kernelBody)
+        {
+            static_assert(T_NumThreads::dim() == T_dim);
+            namespace syclex = sycl::ext::oneapi::experimental;
+            using WorkGroupSize = ALPAKA_TYPEOF(syclex::work_group_size<static_cast<size_t>(T_NumThreads{}[T_is])...>);
+            return SyclKernel<T_dim, T_warpSize, ALPAKA_TYPEOF(kernelBody), WorkGroupSize>{std::move(kernelBody)};
+        }
+#    endif
+
+        /** Attach a compile time number of threads per block as kernel properties, else the kernel body is returned.
+         *
+         * The kernel gets the required work-group size work_group_size, e.g. the CUDA backend generates the PTX
+         * directive .reqntid. A compile time number of threads is always the exact number of threads per block the
+         * kernel is launched with.
+         */
+        template<uint32_t T_dim, uint32_t T_warpSize>
+        auto makeSyclKernel(auto const& optimizedThreadSpec, auto kernelBody)
+        {
+            using NumThreadsVecType = typename ALPAKA_TYPEOF(optimizedThreadSpec)::NumThreadsVecType;
+            alpaka::unused(optimizedThreadSpec);
+#    if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
+            if constexpr(alpaka::concepts::CVector<NumThreadsVecType>)
+            {
+                // dim > 3: the thread specification is launched as one dimensional SYCL range (T_dim == 1),
+                // therefore the linearized number of threads is used
+                using SyclNumThreadsVecType = std::conditional_t<
+                    NumThreadsVecType::dim() == T_dim,
+                    NumThreadsVecType,
+                    alpaka::CVec<typename NumThreadsVecType::value_type, NumThreadsVecType{}.product()>>;
+                return makeSyclKernelHelper<T_dim, T_warpSize, SyclNumThreadsVecType>(
+                    std::make_index_sequence<T_dim>{},
+                    std::move(kernelBody));
+            }
+            else
+#    endif
+                return kernelBody;
+        }
+
         /** Generate the kernel with the given warp size.
          *
          * @tparam T_dim number of dimension of the kernel
@@ -487,25 +560,31 @@ namespace alpaka::onHost::internal
             {
                 cgh.parallel_for(
                     gridRange,
-                    [kernelBundle, st_shared_accessor, dyn_shared_accessor, optimizedThreadSpec, args...](
-                        sycl::nd_item<T_dim> work_item) [[sycl::reqd_sub_group_size(T_warpSize)]]
-                    {
-                        onAcc::oneApi::StaticSharedMemory ssm(st_shared_accessor);
-                        onAcc::syclGeneric::DynamicSharedMemory dsm(dyn_shared_accessor);
+                    makeSyclKernel<T_dim, T_warpSize>(
+                        optimizedThreadSpec,
+                        [kernelBundle, st_shared_accessor, dyn_shared_accessor, optimizedThreadSpec, args...](
+                            sycl::nd_item<T_dim> work_item) [[sycl::reqd_sub_group_size(T_warpSize)]]
+                        {
+                            onAcc::oneApi::StaticSharedMemory ssm(st_shared_accessor);
+                            onAcc::syclGeneric::DynamicSharedMemory dsm(dyn_shared_accessor);
 
-                        static_assert(T_dim > 0);
-                        static_assert(T_dim <= 3, "more the 3 dimensions are not supported");
-                        auto acc = onAcc::Acc{Dict{
-                            DictEntry(layer::block, onAcc::syclGeneric::BlockLayer{work_item, optimizedThreadSpec}),
-                            DictEntry(layer::thread, onAcc::syclGeneric::ThreadLayer{work_item, optimizedThreadSpec}),
-                            DictEntry(action::threadBlockSync, onAcc::syclGeneric::Sync{work_item}),
-                            DictEntry(layer::shared, std::ref(ssm)),
-                            DictEntry(layer::dynShared, std::ref(dsm)),
-                            DictEntry(object::dynSharedMemBytes, dsm.byte_size()),
-                            args...}};
+                            static_assert(T_dim > 0);
+                            static_assert(T_dim <= 3, "more the 3 dimensions are not supported");
+                            auto acc = onAcc::Acc{Dict{
+                                DictEntry(
+                                    layer::block,
+                                    onAcc::syclGeneric::BlockLayer{work_item, optimizedThreadSpec}),
+                                DictEntry(
+                                    layer::thread,
+                                    onAcc::syclGeneric::ThreadLayer{work_item, optimizedThreadSpec}),
+                                DictEntry(action::threadBlockSync, onAcc::syclGeneric::Sync{work_item}),
+                                DictEntry(layer::shared, std::ref(ssm)),
+                                DictEntry(layer::dynShared, std::ref(dsm)),
+                                DictEntry(object::dynSharedMemBytes, dsm.byte_size()),
+                                args...}};
 
-                        kernelBundle(acc);
-                    });
+                            kernelBundle(acc);
+                        }));
             }
         };
 
