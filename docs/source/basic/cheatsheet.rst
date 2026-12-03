@@ -319,6 +319,19 @@ Put the kernel for execution
     :end-before: END-CHEATSHEET-enqueueKernel
     :dedent:
 
+Put the kernel for execution with launch policies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ``hint::MaxThreadsPerBlock`` bounds the number of threads per block per dimension if its dimension is equal to the
+  dimension of the specification, else the linearized number of threads. CUDA and HIP use the product as
+  ``__launch_bounds__``, SYCL uses the n-dimensional bound for NVIDIA GPUs. ``hint::MinWarpsPerMultiprocessor`` takes a
+  one-dimensional vector and is mapped to the second ``__launch_bounds__`` argument by CUDA and HIP.
+
+  .. literalinclude:: ../../snippets/cheatsheet/cheatsheet.cpp
+    :language: cpp
+    :start-after: BEGIN-CHEATSHEET-launchPolicyList
+    :end-before: END-CHEATSHEET-launchPolicyList
+    :dedent:
+
 Access multi-dimensional indices and extents of blocks, threads, and elements
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   .. code-block:: c++

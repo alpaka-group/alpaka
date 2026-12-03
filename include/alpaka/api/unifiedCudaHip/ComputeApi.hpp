@@ -1,9 +1,10 @@
-/* Copyright 2024 Jeffrey Kelling, Rene Widera, Bernhard Manfred Gruber, René Widera
+/* Copyright 2024 Jeffrey Kelling, Rene Widera, Bernhard Manfred Gruber, René Widera, Tim Hanel
  * SPDX-License-Identifier: MPL-2.0
  */
 
 #pragma once
 
+#include "alpaka/api/concepts/api.hpp"
 #include "alpaka/api/unifiedCudaHip/concepts.hpp"
 #include "alpaka/core/common.hpp"
 #include "alpaka/core/config.hpp"
@@ -11,6 +12,7 @@
 #include "alpaka/tag.hpp"
 
 #include <cstddef>
+#include <cstdint>
 
 #if ALPAKA_LANG_CUDA || ALPAKA_LANG_HIP
 
@@ -39,6 +41,34 @@ namespace alpaka::onAcc
                 template<alpaka::concepts::DeviceKind T_DeviceKind>
                 struct Get;
             };
+
+            /** Convert onHost::hint::MinWarpsPerMultiprocessor to the native second argument of __launch_bounds__.
+             */
+            struct ConvertMinWarpsPerMultiprocessor
+            {
+                template<alpaka::concepts::Api T_Api, alpaka::concepts::DeviceKind T_DeviceKind>
+                struct Op;
+            };
+
+            /** @param maxThreadsPerBlock first argument of __launch_bounds__
+             * @param minWarpsPerMultiprocessor desired minimum number of resident warps per multiprocessor, zero if
+             * not supplied
+             * @return native value of the second __launch_bounds__ argument, zero if minWarpsPerMultiprocessor is
+             * zero: __launch_bounds__(X, 0) is equal to __launch_bounds__(X), one is not because it changes the
+             * register allocation
+             */
+            ALPAKA_FN_HOST_ACC constexpr uint32_t convertMinWarpsPerMultiprocessor(
+                alpaka::concepts::Api auto const api,
+                alpaka::concepts::DeviceKind auto const deviceKind,
+                uint32_t const maxThreadsPerBlock,
+                uint32_t const minWarpsPerMultiprocessor)
+            {
+                if(minWarpsPerMultiprocessor == 0u)
+                    return 0u;
+                return ConvertMinWarpsPerMultiprocessor::Op<ALPAKA_TYPEOF(api), ALPAKA_TYPEOF(deviceKind)>{}(
+                    maxThreadsPerBlock,
+                    minWarpsPerMultiprocessor);
+            }
         } // namespace internal
     } // namespace unifiedCudaHip
 } // namespace alpaka::onAcc
