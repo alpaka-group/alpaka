@@ -43,7 +43,7 @@ def _group_functions(function_data: dict[str, tuple[str, int]]) -> dict[str, lis
 def generate_math_function_families(app) -> None:
     """Create the generated RST snippet referenced by the math tutorial."""
 
-    output_path = pathlib.Path(app.builder.outdir).parent / "math_function_families.rst"
+    output_path = pathlib.Path(app.srcdir).parent / "build" / "math_function_families.rst"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     xml_file_path = pathlib.Path(app.builder.outdir) / "doxygen" / "xml" / "namespacealpaka_1_1math.xml"
 
