@@ -16,10 +16,17 @@
 
 #    include <sycl/sycl.hpp>
 
+#    include <algorithm>
+
 namespace alpaka::onHost
 {
     namespace syclGeneric
     {
+        /** Tag to select the constructor which adopts a user provided native sycl device. */
+        struct LinkDeviceTag
+        {
+        };
+
         template<typename T_Platform>
         struct Device : std::enable_shared_from_this<Device<T_Platform>>
         {
@@ -28,6 +35,27 @@ namespace alpaka::onHost
                 : m_platform(std::move(platform))
                 , m_idx(idx)
                 , m_sycl_dev(dev)
+                , m_context(m_platform->getContext())
+                , m_properties{internal::getDeviceProperties(*m_platform.get(), m_idx)}
+            {
+                ALPAKA_LOG_FUNCTION(onHost::logger::device);
+            }
+
+            /** Create a device from a user provided native sycl device.
+             *
+             * The native device is not owned by alpaka, therefore it is never reset.
+             */
+            Device(
+                internal::concepts::PlatformHandle auto platform,
+                sycl::device const& dev,
+                sycl::context const& context,
+                uint32_t const idx,
+                LinkDeviceTag)
+                : m_platform(std::move(platform))
+                , m_idx(idx)
+                , m_sycl_dev(dev)
+                , m_context(context)
+                , m_manageDevice(false)
                 , m_properties{internal::getDeviceProperties(*m_platform.get(), m_idx)}
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::device);
@@ -36,6 +64,10 @@ namespace alpaka::onHost
             ~Device()
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::device);
+                if(m_syncBeforeDestroy)
+                {
+                    wait();
+                }
             }
 
             Device(Device const&) = delete;
@@ -61,16 +93,36 @@ namespace alpaka::onHost
                 auto thisHandle = this->getSharedPtr();
                 std::lock_guard<std::mutex> lk{m_writeGuard};
 
-                auto newQueue
-                    = std::make_shared<syclGeneric::Queue<Device>>(std::move(thisHandle), queues.size(), policies);
+                uint64_t const idx = m_queueIdx++;
+                auto newQueue = std::make_shared<syclGeneric::Queue<Device>>(std::move(thisHandle), idx, policies);
 
-                queues.emplace_back(newQueue);
+                reuseQueueSlot(newQueue);
+                return newQueue;
+            }
+
+            /** Create a queue from a user provided native sycl queue.
+             *
+             * The native queue is not owned by alpaka and will never be destroyed or reset.
+             */
+            [[nodiscard]] Handle<syclGeneric::Queue<Device>> linkQueue(
+                alpaka::concepts::QueuePolicyList auto const& policies,
+                sycl::queue const& queue)
+            {
+                ALPAKA_LOG_FUNCTION(onHost::logger::queue + onHost::logger::device);
+                auto thisHandle = this->getSharedPtr();
+                std::lock_guard<std::mutex> lk{m_writeGuard};
+
+                uint64_t const idx = m_queueIdx++;
+                auto newQueue
+                    = std::make_shared<syclGeneric::Queue<Device>>(std::move(thisHandle), idx, policies, queue);
+
+                reuseQueueSlot(newQueue);
                 return newQueue;
             }
 
             [[nodiscard]] std::pair<sycl::device, sycl::context> getNativeHandle() const noexcept
             {
-                return {m_sycl_dev, m_platform->getContext()};
+                return {m_sycl_dev, m_context};
             }
 
             void wait()
@@ -92,6 +144,31 @@ namespace alpaka::onHost
             }
 
         private:
+            /** Disable the destructor-time synchronization for a device wrapper that was linked.
+             *
+             * The caller must still hold a reference to the wrapper while calling this method, therefore the write
+             * can not race with the destructor.
+             */
+            void disableSyncBeforeDestroy()
+            {
+                m_syncBeforeDestroy = false;
+            }
+
+            /** Store a new queue in the first expired weak slot to keep the queue list from growing without bound.
+             *
+             * The slot index is not used as queue identity anymore, m_queueIdx is monotonic, so reusing a slot does
+             * not alias two distinct wrappers.
+             */
+            void reuseQueueSlot(std::shared_ptr<syclGeneric::Queue<Device>> const& queue)
+            {
+                auto slot
+                    = std::find_if(queues.begin(), queues.end(), [](auto const& queued) { return queued.expired(); });
+                if(slot != queues.end())
+                    *slot = queue;
+                else
+                    queues.emplace_back(queue);
+            }
+
             friend struct internal::MakeEvent;
 
             Handle<syclGeneric::Event<Device>> makeEvent(alpaka::concepts::EventPolicyList auto const& policies)
@@ -121,10 +198,21 @@ namespace alpaka::onHost
             Handle<T_Platform> m_platform;
             uint32_t m_idx = 0u;
             sycl::device m_sycl_dev;
+            sycl::context m_context;
 
             std::vector<std::weak_ptr<syclGeneric::Queue<Device>>> queues;
+            // Monotonic queue identity, never reused even when an expired weak slot is reused.
+            uint64_t m_queueIdx = 0u;
             std::vector<std::weak_ptr<syclGeneric::Event<Device>>> events;
             std::mutex m_writeGuard;
+            // if true the device is managed by alpaka, else false
+            bool m_manageDevice = true;
+            /* If true the device is synchronized before the last handle is destroyed.
+             * This flag is read only once, in the destructor, and its only writer is disableSyncBeforeDestroy(),
+             * which unlinkDevice() calls before the last alpaka handle is destroyed. Concurrent unlink with
+             * destruction is the caller's responsibility, therefore no lock protects this flag.
+             */
+            bool m_syncBeforeDestroy = true;
 
             DeviceProperties m_properties;
 
@@ -136,11 +224,54 @@ namespace alpaka::onHost
             friend struct onHost::internal::AllocUnified;
             friend struct onHost::internal::AllocMapped;
             friend struct onHost::internal::IsDataAccessible;
+            friend struct onHost::internal::MakeDevice;
+            friend struct onHost::internal::MakeQueue;
         };
     } // namespace syclGeneric
 
     namespace internal
     {
+        template<typename T_Platform>
+        struct MakeQueue::Unlink<syclGeneric::Device<T_Platform>>
+        {
+            void operator()(syclGeneric::Device<T_Platform>& device, sycl::queue const& queue) const
+            {
+                std::shared_ptr<syclGeneric::Queue<syclGeneric::Device<T_Platform>>> alpakaQueue;
+                {
+                    std::lock_guard<std::mutex> lk{device.m_writeGuard};
+
+                    // Prefer a linked wrapper when a managed wrapper shares the same native handle.
+                    // Lock each slot exactly once so a wrapper cannot expire between the search and its use.
+                    bool managedMatch = false;
+                    for(auto& slot : device.queues)
+                    {
+                        auto wrapper = slot.lock();
+                        if(!wrapper || wrapper->getNativeHandle() != queue)
+                            continue;
+                        if(wrapper->isLinked())
+                        {
+                            alpakaQueue = wrapper;
+                            /* Reset the weak slot in place. The slot is reused by the next queue while the
+                             * m_queueIdx keeps the queue wrappers distinct.
+                             */
+                            slot.reset();
+                            break;
+                        }
+                        managedMatch = true;
+                    }
+                    if(!alpakaQueue)
+                    {
+                        if(managedMatch)
+                            throw std::runtime_error(
+                                std::string("An alpaka managed queue cannot be unlinked from a native handle."));
+                        throw std::runtime_error(
+                            std::string("The queue handle is not linked or was already unlinked."));
+                    }
+                }
+                // Release the device lock before touching the queue wrapper to avoid nesting device and queue mutexes.
+                alpakaQueue->disableSyncBeforeDestroy();
+            }
+        };
 
         template<typename T_Type, typename T_Platform, alpaka::concepts::Vector T_Extents>
         struct Alloc::Op<T_Type, syclGeneric::Device<T_Platform>, T_Extents>
