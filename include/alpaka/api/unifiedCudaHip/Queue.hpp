@@ -5,21 +5,19 @@
 
 #include "alpaka/Vec.hpp"
 #include "alpaka/api/concepts/api.hpp"
-#include "alpaka/api/cuda/IdxLayer.hpp"
 #include "alpaka/api/cuda/computeApi.hpp"
 #include "alpaka/api/generic.hpp"
-#include "alpaka/api/hip/IdxLayer.hpp"
 #include "alpaka/api/hip/computeApi.hpp"
 #include "alpaka/api/unifiedCudaHip/ComputeApi.hpp"
 #include "alpaka/api/unifiedCudaHip/Event.hpp"
 #include "alpaka/api/unifiedCudaHip/MemcpyKind.hpp"
 #include "alpaka/api/unifiedCudaHip/concepts.hpp"
+#include "alpaka/api/unifiedCudaHip/gpuKernel.hpp"
 #include "alpaka/api/util.hpp"
 #include "alpaka/core/CallbackThread.hpp"
 #include "alpaka/core/UniformCudaHip.hpp"
 #include "alpaka/core/config.hpp"
 #include "alpaka/internal/interface.hpp"
-#include "alpaka/onAcc/Acc.hpp"
 #include "alpaka/onAcc/internal/globalMem.hpp"
 #include "alpaka/onHost/FrameSpec.hpp"
 #include "alpaka/onHost/Handle.hpp"
@@ -252,78 +250,6 @@ namespace alpaka::onHost
             friend struct CallKernel;
         };
 
-        template<
-            alpaka::concepts::Api T_Api,
-            alpaka::concepts::DeviceKind T_DeviceKind,
-            alpaka::concepts::Executor T_Executor,
-            bool launchedWidthFrameSpec,
-            typename TKernelBundle,
-            typename T_OptimizedThreadSpec>
-        __device__ ALPAKA_FN_INLINE void gpuKernelBody(
-            TKernelBundle const& kernelBundle,
-            T_OptimizedThreadSpec const& optimizedThreadSpec)
-        {
-            constexpr auto warpSizeValue = alpaka::onAcc::unifiedCudaHip::internal::WarpSize::Get<T_DeviceKind>{}();
-            auto acc = onAcc::Acc{
-                Dict{
-                    DictEntry(layer::block, onAcc::unifiedCudaHip::BlockLayer{optimizedThreadSpec}),
-                    DictEntry(layer::thread, onAcc::unifiedCudaHip::ThreadLayer{optimizedThreadSpec}),
-                    DictEntry(object::launchedWidthFrameSpec, std::bool_constant<launchedWidthFrameSpec>{}),
-                    DictEntry(action::threadBlockSync, onAcc::unifiedCudaHip::Sync{}),
-                    DictEntry(object::api, T_Api{}),
-                    DictEntry(object::deviceKind, T_DeviceKind{}),
-                    DictEntry(object::exec, T_Executor{}),
-                    DictEntry(object::warpSize, warpSizeValue)},
-            };
-            kernelBundle(acc);
-        }
-
-        /** GPU kernel entry point
-         *
-         * gpuKernelMaxThreads is used if the number of threads per block is known at compile time, the number of
-         * threads is applied as launch bounds.
-         * @{
-         */
-        template<
-            alpaka::concepts::Api T_Api,
-            alpaka::concepts::DeviceKind T_DeviceKind,
-            alpaka::concepts::Executor T_Executor,
-            bool launchedWidthFrameSpec,
-            typename TKernelBundle,
-            typename T_OptimizedThreadSpec>
-        __global__ void gpuKernel(TKernelBundle const kernelBundle, T_OptimizedThreadSpec const optimizedThreadSpec)
-        {
-            gpuKernelBody<
-                T_Api,
-                T_DeviceKind,
-                T_Executor,
-                launchedWidthFrameSpec,
-                TKernelBundle,
-                T_OptimizedThreadSpec>(kernelBundle, optimizedThreadSpec);
-        }
-
-        template<
-            uint32_t T_maxThreadsPerBlock,
-            alpaka::concepts::Api T_Api,
-            alpaka::concepts::DeviceKind T_DeviceKind,
-            alpaka::concepts::Executor T_Executor,
-            bool launchedWidthFrameSpec,
-            typename TKernelBundle,
-            typename T_OptimizedThreadSpec>
-        __global__ void __launch_bounds__(T_maxThreadsPerBlock)
-            gpuKernelMaxThreads(TKernelBundle const kernelBundle, T_OptimizedThreadSpec const optimizedThreadSpec)
-        {
-            gpuKernelBody<
-                T_Api,
-                T_DeviceKind,
-                T_Executor,
-                launchedWidthFrameSpec,
-                TKernelBundle,
-                T_OptimizedThreadSpec>(kernelBundle, optimizedThreadSpec);
-        }
-
-        /** @} */
-
         ALPAKA_FN_HOST auto convertVecToUniformCudaHipDim(alpaka::concepts::Vector auto const& vec) -> dim3
         {
             constexpr auto vecDim = ALPAKA_TYPEOF(vec)::dim();
@@ -357,16 +283,17 @@ namespace alpaka::onHost
             };
 
             template<
-                bool launchedWidthFrameSpec,
                 typename T_Device,
                 alpaka::concepts::Vector T_NumBlocks,
                 alpaka::concepts::Vector T_NumThreads,
                 alpaka::concepts::Executor T_Executor,
-                typename T_KernelBundle>
+                typename T_KernelBundle,
+                alpaka::concepts::LaunchPolicyList T_LaunchPolicyList>
             void operator()(
                 unifiedCudaHip::Queue<T_Device>& queue,
                 ThreadSpec<T_NumBlocks, T_NumThreads, T_Executor> const& threadSpec,
-                T_KernelBundle const& kernelBundle) const
+                T_KernelBundle const& kernelBundle,
+                T_LaunchPolicyList const&) const
             {
                 static_assert(
                     ALPAKA_TYPEOF(threadSpec)::getExecutor() != exec::anyExecutor,
@@ -409,26 +336,13 @@ namespace alpaka::onHost
                 using ApiType = ALPAKA_TYPEOF(getApi(queue));
                 using DeviceKindType = ALPAKA_TYPEOF(getDeviceKind(queue));
                 using OptimizedThreadSpecType = ALPAKA_TYPEOF(optimizedThreadSpec);
-                auto kernelName = []()
-                {
-                    if constexpr(alpaka::concepts::CVector<T_NumThreads>)
-                        return gpuKernelMaxThreads<
-                            static_cast<uint32_t>(T_NumThreads{}.product()),
-                            ApiType,
-                            DeviceKindType,
-                            T_Executor,
-                            launchedWidthFrameSpec,
-                            T_KernelBundle,
-                            OptimizedThreadSpecType>;
-                    else
-                        return gpuKernel<
-                            ApiType,
-                            DeviceKindType,
-                            T_Executor,
-                            launchedWidthFrameSpec,
-                            T_KernelBundle,
-                            OptimizedThreadSpecType>;
-                }();
+                auto kernelName = getGpuKernel<
+                    ApiType,
+                    DeviceKindType,
+                    T_KernelBundle,
+                    OptimizedThreadSpecType,
+                    T_LaunchPolicyList,
+                    T_NumThreads>();
 
                 uint32_t blockDynSharedMemBytes = onHost::getDynSharedMemBytes(threadSpec, kernelBundle);
 
@@ -560,11 +474,11 @@ namespace alpaka::onHost
         {
             void operator()(
                 unifiedCudaHip::Queue<T_Device>& queue,
-                ThreadSpec<T_NumBlocks, T_NumThreads, T_Executor> const& threadSpec,
+                alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
                 T_KernelBundle const& kernelBundle) const
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::kernel + onHost::logger::queue);
-                unifiedCudaHip::CallKernel{}.template operator()<false>(queue, threadSpec, kernelBundle);
+                unifiedCudaHip::CallKernel{}(queue, launchPolicyList.getSpec(), kernelBundle, launchPolicyList);
             }
         };
 
@@ -579,15 +493,16 @@ namespace alpaka::onHost
         {
             void operator()(
                 unifiedCudaHip::Queue<T_Device>& queue,
-                FrameSpec<T_NumFrames, T_FrameExtents, T_Executor> const& frameSpec,
+                alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
                 T_KernelBundle const& kernelBundle) const
             {
                 static_assert(
-                    ALPAKA_TYPEOF(frameSpec)::getExecutor() != exec::anyExecutor,
+                    ALPAKA_TYPEOF(launchPolicyList)::SpecType::getExecutor() != exec::anyExecutor,
                     "'exec::anyExecutor' can not be used to enqueue an kernel.");
                 ALPAKA_LOG_FUNCTION(onHost::logger::kernel + onHost::logger::queue);
-                auto threadBlocking = internal::adjustThreadSpec(*queue.m_device.get(), frameSpec, kernelBundle);
-                unifiedCudaHip::CallKernel{}.template operator()<true>(queue, threadBlocking, kernelBundle);
+                auto threadBlocking
+                    = internal::adjustThreadSpec(*queue.m_device.get(), launchPolicyList, kernelBundle);
+                unifiedCudaHip::CallKernel{}(queue, threadBlocking, kernelBundle, launchPolicyList);
             }
         };
 
