@@ -80,6 +80,15 @@
 #    endif
 #endif
 
+// PPC
+#if !defined(ALPAKA_ARCH_PPC)
+#    if defined(__powerpc__) || defined(__powerpc64__) || defined(__ppc__) || defined(__ppc64__) || defined(_ARCH_PPC)
+#        define ALPAKA_ARCH_PPC 1
+#    else
+#        define ALPAKA_ARCH_PPC 0
+#    endif
+#endif
+
 // NVIDIA device compile
 // ALPAKA_ARCH_PTX is a misnomer as it holds the compute capability version (the virtual GPU architecture) and not the
 // PTX ISA version. This misnomer exists in CUDA as well. https://github.com/NVIDIA/cccl/issues/4081
