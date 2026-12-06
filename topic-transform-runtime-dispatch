@@ -1,0 +1,72 @@
+From 694d682148e5ec89e99abce8815bcddd389a448e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ren=C3=A9=20Widera?= <r.widera@hzdr.de>
+Date: Sun, 6 Dec 2026 21:59:12 +0100
+Subject: [PATCH] clamp the forced pipe count to the CPU instantiation budget
+
+When ALPAKA_TRANSFORM_TUNING is defined and ALPAKA_TRANSFORM_FORCE_PIPES
+exceeds the CPU instantiation budget (2), the selected candidate's byte
+budget is not in the dispatch pack and the ALPAKA_ASSERT fires with an
+unhelpful message. Clamp forcePipes to the budget so the scan only
+considers candidates whose bytes are instantiated.
+
+Add a test that verifies a forcePipes=8 on a CPU with budget 2 selects
+a candidate within the instantiation range.
+
+Co-authored-by: psychocoderHPC-bot <330351933+psychocoderHPC-bot@users.noreply.github.com>
+---
+ .../alpaka/onHost/algo/internal/transform.hpp |  7 +++++++
+ test/unit/algorithm/transformHeuristic.cpp    | 20 +++++++++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/include/alpaka/onHost/algo/internal/transform.hpp b/include/alpaka/onHost/algo/internal/transform.hpp
+index 1959faf1d..98d0bcedd 100644
+--- a/include/alpaka/onHost/algo/internal/transform.hpp
++++ b/include/alpaka/onHost/algo/internal/transform.hpp
+@@ -195,6 +195,13 @@ namespace alpaka::onHost::internal
+         TransformTuning tuning{};
+ #if defined(ALPAKA_TRANSFORM_TUNING)
+         tuning = readTransformTuning();
++        /* Clamp the forced pipeline count to the CPU instantiation budget so the dispatch byte is always
++         * instantiated. A forcePipes above the budget would select a candidate whose byte is not in the
++         * dispatch pack, firing the ALPAKA_ASSERT below with an unhelpful message. */
++        if(isCpuKind && tuning.forcePipes.has_value() && *tuning.forcePipes > instantiationPipelineCount)
++        {
++            tuning.forcePipes = instantiationPipelineCount;
++        }
+ #endif
+ 
+         auto plan = makeTransformPlan(
+diff --git a/test/unit/algorithm/transformHeuristic.cpp b/test/unit/algorithm/transformHeuristic.cpp
+index a9b8411e7..06f62f437 100644
+--- a/test/unit/algorithm/transformHeuristic.cpp
++++ b/test/unit/algorithm/transformHeuristic.cpp
+@@ -385,6 +385,26 @@ TEST_CASE("CPU instantiation budget excludes four-pipeline kernels", "[transform
+     checkBudget.template operator()<1u, 2u>();
+     checkBudget.template operator()<1u, 4u>();
+     checkBudget.template operator()<1u, 8u>();
++
++    /* Tuning-forced path: a forcePipes above the CPU budget is clamped to the budget, so the selected
++     * candidate never exceeds the instantiation range. This is the case that would silently fire the
++     * dispatch ALPAKA_ASSERT if the clamp were removed. */
++    auto const checkForced = [&]<uint32_t T_width, uint32_t T_typeSize>()
++    {
++        INFO("forced width=" << T_width << " typeSize=" << T_typeSize);
++        auto const emitted = collectBytes(typename heuristic::MakeConcurrencyBytes<T_width, T_typeSize, 2u>::type{});
++        heuristic::TransformTuning tuning{};
++        tuning.forcePipes = 8u; // above the CPU budget of 2
++        auto const plan = planFor(Vec1u{65536u}, T_width, T_typeSize, 1u, 64u, 1024u, 16u, 4u, tuning);
++        auto const& candidate = plan.candidates[plan.selected];
++        CHECK(candidate.numPipelines <= 2u);
++        CHECK(std::find(emitted.begin(), emitted.end(), candidate.concurrencyBytes) != emitted.end());
++    };
++    checkForced.template operator()<16u, 4u>();
++    checkForced.template operator()<8u, 4u>();
++    checkForced.template operator()<4u, 4u>();
++    checkForced.template operator()<2u, 4u>();
++    checkForced.template operator()<1u, 4u>();
+ }
+ 
+ TEST_CASE("transform selection prefers the widest saturating configuration", "[transform][heuristic]")
+-- 
+2.43.0
+
