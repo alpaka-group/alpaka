@@ -81,8 +81,10 @@ namespace alpaka::onAcc::internal
 
             /* The values are SIMD packs with width one, a reduce functor wrapped into ScalarFunc must be called
              * element wise with the scalar values, same as in reduceSimdPackExecution().
+             *
+             * A not wrapped functor is used by reference to avoid copying it.
              */
-            auto reducer = getReducer(acc, reduceFunc);
+            decltype(auto) reducer = getReducer(acc, reduceFunc);
 
             for(auto idx : traverse)
             {
@@ -347,9 +349,9 @@ namespace alpaka::onAcc::internal
 
         /** Get the reducer functor
          *
-         * @return wrapped functor in case the input is @see ScalarFunc else the identity
+         * @return wrapped functor in case the input is @see ScalarFunc else a reference to the input functor
          */
-        ALPAKA_FN_INLINE constexpr auto getReducer(onAcc::concepts::Acc auto const&, auto&& reduceOp) const
+        ALPAKA_FN_INLINE constexpr auto& getReducer(onAcc::concepts::Acc auto const&, auto& reduceOp) const
             requires(!isSpecializationOf_v<ALPAKA_TYPEOF(reduceOp), ScalarFunc>)
         {
             return reduceOp;
