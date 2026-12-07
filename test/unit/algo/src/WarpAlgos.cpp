@@ -74,7 +74,7 @@ struct WarpAlgosTestKernel
         float const reduce_sum = 0.5f * (static_cast<float>(warpExtent) - 1.f) * static_cast<float>(warpExtent)
                                  + 0.1f * static_cast<float>(warpExtent);
 
-        ALPAKA_CHECK(*success, std::fabs(res - reduce_sum) > std::numeric_limits<float>::epsilon());
+        ALPAKA_CHECK(*success, std::fabs(res - reduce_sum) <= std::numeric_limits<float>::epsilon());
 
         auto const parity_res
             = alpaka::detail::warpSparseReduce(acc, parity_mask, threadIdxInWarp, val, std::plus<float>());
@@ -83,12 +83,12 @@ struct WarpAlgosTestKernel
         {
             float const even_sum = (static_cast<float>(warpExtent / 2) - 1.f) * static_cast<float>(warpExtent / 2)
                                    + 0.1f * static_cast<float>(warpExtent);
-            ALPAKA_CHECK(*success, std::fabs(parity_res - even_sum) > std::numeric_limits<float>::epsilon());
+            ALPAKA_CHECK(*success, std::fabs(parity_res - even_sum) <= std::numeric_limits<float>::epsilon());
         }
         else
         {
             float const odd_sum = static_cast<float>((warpExtent / 2) * (warpExtent / 2));
-            ALPAKA_CHECK(*success, std::fabs(parity_res - odd_sum) > std::numeric_limits<float>::epsilon());
+            ALPAKA_CHECK(*success, std::fabs(parity_res - odd_sum) <= std::numeric_limits<float>::epsilon());
         }
     }
 };
