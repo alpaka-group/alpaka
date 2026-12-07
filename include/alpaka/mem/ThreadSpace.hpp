@@ -55,6 +55,7 @@ namespace alpaka
             alpaka::unused(selection);
 
             using IdxType = typename T_ThreadIdx::value_type;
+            using CountType = typename T_ThreadCount::value_type;
             constexpr uint32_t dim = T_ThreadIdx::dim();
 
             auto allElements = iotaCVec<IdxType, dim>();
@@ -72,7 +73,8 @@ namespace alpaka
              */
             constexpr auto slowestSelectedDim = T_CSelect{}[0];
             auto foldedIdx = IdxType{0};
-            auto foldedCount = IdxType{1};
+            // The folded count can exceed the range of the index type, accumulate it in the count type.
+            auto foldedCount = CountType{1};
             for(uint32_t x = 0u; x < notSelectedDims.dim(); ++x)
             {
                 auto d = notSelectedDims[x];

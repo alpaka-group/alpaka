@@ -307,3 +307,15 @@ TEMPLATE_LIST_TEST_CASE("makeIdxMap dimension selection", "[kernel][makeIdxMap]"
     // 4D, three not selected dimensions
     runAllPolicies.template operator()<CVec<uint32_t, 3u>>(Vec{2u, 2u, 2u, 61u}, Vec{2u, 3u, 2u, 3u});
 }
+
+/* A thread space can use a narrow index type together with a wider count type. Folding the not selected dimensions
+ * must not overflow the index type, the folded thread count can be larger than the largest representable index.
+ */
+TEST_CASE("ThreadSpace mapTo with mixed index and count types", "[kernel][makeIdxMap]")
+{
+    auto const threadSpace = ThreadSpace{Vec<uint8_t, 3u>{15u, 15u, 0u}, Vec<uint32_t, 3u>{16u, 16u, 1u}};
+    auto const mapped = threadSpace.mapTo(CVec<uint32_t, 2u>{});
+
+    CHECK(mapped.getThreadCount() == Vec<uint32_t, 3u>{1u, 1u, 256u});
+    CHECK(mapped.getThreadIdx() == Vec<uint8_t, 3u>{0u, 0u, 255u});
+}
