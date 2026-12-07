@@ -223,7 +223,10 @@ namespace alpaka::onAcc
                 auto strideMD = m_idxRange.getStrideMd()[selectedDims];
                 auto extentMD = divCeil(m_idxRange.distance()[selectedDims], strideMD);
 
-                auto threadCountMD = m_threadSpace.getThreadCount()[selectedDims];
+                /* Use the thread count of the mapped thread space, the not selected dimensions are folded into the
+                 * selected dimensions. Must match the calculation in end().
+                 */
+                auto threadCountMD = numThreads[selectedDims];
 
                 auto numWorkerSlots = threadCountMD.product();
                 auto linearSlotIdx = linearize(threadCountMD, threadIdx[selectedDims]);
