@@ -54,6 +54,28 @@ namespace myTest
     {
         onAcc::atomicMax(acc, dest, src);
     }
+
+    /* This functor accepts scalar arithmetic values only, it can not be called with a Simd pack even if the pack
+     * has width one. It must be wrapped by ScalarFunc.
+     */
+    struct ScalarOnlyMaxValue
+    {
+        template<typename T>
+        requires(std::is_arithmetic_v<T>)
+        constexpr T operator()(T const& a, T const& b) const
+        {
+            return a < b ? b : a;
+        }
+    };
+
+    ALPAKA_FN_ACC void alpakaAtomicInvoke(
+        ScalarOnlyMaxValue const&,
+        alpaka::onAcc::concepts::Acc auto const& acc,
+        auto* dest,
+        auto const src)
+    {
+        onAcc::atomicMax(acc, dest, src);
+    }
 } // namespace myTest
 
 struct TestWithMdSpan
@@ -150,6 +172,11 @@ TEMPLATE_LIST_TEST_CASE("reduce", "", TestBackends)
             std::numeric_limits<DataType>::min(),
             ScalarFunc{myTest::MaxValue{}},
             myTest::MaxValue{},
+            TestWithMdSpan{}),
+        std::make_tuple(
+            std::numeric_limits<DataType>::min(),
+            ScalarFunc{myTest::ScalarOnlyMaxValue{}},
+            myTest::ScalarOnlyMaxValue{},
             TestWithMdSpan{}));
 
     // different extents for testing

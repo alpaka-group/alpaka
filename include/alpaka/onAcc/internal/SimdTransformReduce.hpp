@@ -79,9 +79,14 @@ namespace alpaka::onAcc::internal
             using SimdOneReturnType = ALPAKA_TYPEOF(makeSimdized<1u>(neutralElement));
             SimdOneReturnType simdizedReducedValue = makeSimdized<1u>(neutralElement);
 
+            /* The values are SIMD packs with width one, a reduce functor wrapped into ScalarFunc must be called
+             * element wise with the scalar values, same as in reduceSimdPackExecution().
+             */
+            auto reducer = getReducer(acc, reduceFunc);
+
             for(auto idx : traverse)
             {
-                simdizedReducedValue = reduceFunc(
+                simdizedReducedValue = reducer(
                     simdizedReducedValue,
                     callFunctor(
                         acc,
