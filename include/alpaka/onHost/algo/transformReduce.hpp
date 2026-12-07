@@ -56,16 +56,18 @@ namespace alpaka::onHost
      *
      * @{
      */
+    // The value type of out is checked by IMdSpan<T_DataType>, not by a requires clause on decltype(out): GCC 11 and
+    // 12 crash with an internal compiler error on that clause when reduce follows transformReduce in one translation
+    // unit (issue #2762).
     template<typename T_DataType, typename T_Device, alpaka::concepts::QueuePolicyList T_Policies>
     inline void transformReduce(
         Queue<T_Device, T_Policies> const& queue,
         alpaka::concepts::Executor auto const exec,
         T_DataType const& neutralElement,
-        alpaka::concepts::IMdSpan auto&& out,
+        alpaka::concepts::IMdSpan<T_DataType> auto&& out,
         auto&& binaryReduceFn,
         auto&& transformFn,
         alpaka::concepts::IDataSource auto&&... in)
-        requires(std::same_as<T_DataType, alpaka::GetValueType_t<ALPAKA_TYPEOF(out)>>)
     {
         if constexpr(exec == alpaka::exec::anyExecutor)
         {
@@ -97,11 +99,10 @@ namespace alpaka::onHost
     inline void transformReduce(
         Queue<T_Device, T_Policies> const& queue,
         T_DataType const& neutralElement,
-        alpaka::concepts::IMdSpan auto&& out,
+        alpaka::concepts::IMdSpan<T_DataType> auto&& out,
         auto&& binaryReduceFn,
         auto&& transformFn,
         alpaka::concepts::IDataSource auto&&... in)
-        requires(std::same_as<T_DataType, alpaka::GetValueType_t<ALPAKA_TYPEOF(out)>>)
     {
         transformReduce(
             queue,
