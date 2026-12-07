@@ -539,3 +539,67 @@ TEMPLATE_LIST_TEST_CASE("onAcc transformReduce", "", TestBackends)
 
     std::apply([&](auto... extents) { (prepareOnAccTest<DataType>(cfg, extents, setups), ...); }, extentMdList);
 }
+
+/** Reduce functor which can not be copied. */
+struct NonCopyableAdd
+{
+    constexpr NonCopyableAdd() = default;
+    NonCopyableAdd(NonCopyableAdd const&) = delete;
+    NonCopyableAdd& operator=(NonCopyableAdd const&) = delete;
+
+    constexpr auto operator()(auto const& a, auto const& b) const
+    {
+        return a + b;
+    }
+};
+
+struct Identity
+{
+    constexpr auto operator()(auto const& value) const
+    {
+        return value;
+    }
+};
+
+struct OnAccNonCopyableReduceKernel
+{
+    ALPAKA_FN_ACC void operator()(auto const& acc, alpaka::concepts::IMdSpan auto out, auto const& input) const
+    {
+        NonCopyableAdd const reduceFunc{};
+        auto const extents = input.getExtents();
+        auto simdGrid = onAcc::SimdAlgo{onAcc::WorkerGroup{extents.fill(0), extents.fill(1)}};
+        // The concurrency of one element enforces the SIMD width one execution path.
+        out[0u] = simdGrid.template transformReduce<sizeof(int)>(acc, extents, 0, reduceFunc, Identity{}, input);
+    }
+};
+
+/* The SIMD width one path must call a not ScalarFunc wrapped reduce functor by reference. */
+TEMPLATE_LIST_TEST_CASE("onAcc transformReduce non copyable reduce functor", "", TestBackends)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device computeDev = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+    onHost::Queue computeQueue = computeDev.makeQueue();
+
+    constexpr uint32_t numElements = 97u;
+    onHost::SharedBuffer computeBufferOut = onHost::alloc<int>(computeDev, 1u);
+    onHost::SharedBuffer computeBufferIn = onHost::alloc<int>(computeDev, numElements);
+    onHost::SharedBuffer hostBufferIn = onHost::allocHostLike(computeBufferIn);
+    onHost::SharedBuffer hostBufferOut = onHost::allocHostLike(computeBufferOut);
+
+    int expected = 0;
+    for(uint32_t i = 0u; i < numElements; ++i)
+    {
+        hostBufferIn[i] = static_cast<int>(i);
+        expected += static_cast<int>(i);
+    }
+    onHost::memcpy(computeQueue, computeBufferIn, hostBufferIn);
+
+    computeQueue.enqueue(
+        onHost::FrameSpec{1u, 1u, exec},
+        KernelBundle{OnAccNonCopyableReduceKernel{}, computeBufferOut, computeBufferIn});
+    onHost::memcpy(computeQueue, hostBufferOut, computeBufferOut);
+    onHost::wait(computeQueue);
+
+    CHECK(*hostBufferOut.data() == expected);
+}
