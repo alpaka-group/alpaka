@@ -211,3 +211,99 @@ TEMPLATE_LIST_TEST_CASE("makeIdxMap worker index", "[kernel][makeIdxMap]", TestB
     runFrame(Vec{4u, warpSize + 1u});
     runFrame(Vec{2u, 2u, 8u});
 }
+
+/** Iterate only over the selected dimensions of the index range.
+ *
+ * The not selected dimensions of the range stay at the begin of the range, all workers of the worker group are
+ * distributed over the selected dimensions only.
+ */
+template<
+    onAcc::concepts::IdxTraversing T_Traverse,
+    onAcc::concepts::IdxMapping T_IdxLayout,
+    alpaka::concepts::CVector T_Selection>
+struct CountSelectedDimsKernel
+{
+    ALPAKA_FN_ACC void operator()(auto const& acc, auto counter) const
+    {
+        for(auto i : onAcc::makeIdxMap(
+                acc,
+                onAcc::worker::blocksInGrid,
+                IdxRange{counter.getExtents()},
+                T_Traverse{},
+                T_IdxLayout{})[T_Selection{}])
+        {
+            onAcc::atomicAdd(acc, &counter[i], 1u);
+        }
+    }
+};
+
+template<typename T_Traverse, typename T_IdxLayout, typename T_Selection>
+void testSelectedDims(auto& queue, auto exec, concepts::Vector auto extents, concepts::Vector auto numBlocks)
+{
+    DYNAMIC_SECTION(
+        "exec=" << onHost::demangledName(exec) << ", extent=" << extents << ", numBlocks=" << numBlocks
+                << ", traverse=" << onHost::demangledName<T_Traverse>() << ", layout="
+                << onHost::demangledName<T_IdxLayout>() << ", selection=" << onHost::demangledName<T_Selection>())
+    {
+        auto dBuffCounter = onHost::alloc<uint32_t>(queue.getDevice(), extents);
+        auto hBuffCounter = onHost::allocHostLike(dBuffCounter);
+        onHost::memset(queue, dBuffCounter, 0u);
+
+        queue.enqueue(
+            onHost::ThreadSpec{numBlocks, ALPAKA_TYPEOF(numBlocks)::fill(1u), exec},
+            KernelBundle{CountSelectedDimsKernel<T_Traverse, T_IdxLayout, T_Selection>{}, dBuffCounter});
+        onHost::memcpy(queue, hBuffCounter, dBuffCounter);
+        onHost::wait(queue);
+
+        meta::ndLoopIncIdx(
+            extents,
+            [&](auto idx)
+            {
+                // only indices where all not selected dimensions are zero are part of the iteration
+                auto notSelectedIdx = idx;
+                notSelectedIdx.ref(T_Selection{}) = 0u;
+                uint32_t const expected = notSelectedIdx == ALPAKA_TYPEOF(idx)::fill(0u) ? 1u : 0u;
+                INFO("idx=" << idx);
+                REQUIRE(expected == hBuffCounter[idx]);
+            });
+    }
+}
+
+/* Each index in the selected dimensions must be visited exactly once even if the worker group contains more than one
+ * worker in the not selected dimensions.
+ */
+TEMPLATE_LIST_TEST_CASE("makeIdxMap dimension selection", "[kernel][makeIdxMap]", TestBackends)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    onHost::Queue queue = device.makeQueue();
+
+    auto runAllPolicies = [&]<typename T_Selection>(concepts::Vector auto extents, concepts::Vector auto numBlocks)
+    {
+        testSelectedDims<onAcc::traverse::Flat, onAcc::layout::Contiguous, T_Selection>(
+            queue,
+            exec,
+            extents,
+            numBlocks);
+        testSelectedDims<onAcc::traverse::Flat, onAcc::layout::Strided, T_Selection>(queue, exec, extents, numBlocks);
+        testSelectedDims<onAcc::traverse::Tiled, onAcc::layout::Contiguous, T_Selection>(
+            queue,
+            exec,
+            extents,
+            numBlocks);
+        testSelectedDims<onAcc::traverse::Tiled, onAcc::layout::Strided, T_Selection>(queue, exec, extents, numBlocks);
+    };
+
+    // 2D, one not selected dimension
+    runAllPolicies.template operator()<CVec<uint32_t, 1u>>(Vec{4u, 12u}, Vec{2u, 4u});
+    runAllPolicies.template operator()<CVec<uint32_t, 0u>>(Vec{13u, 3u}, Vec{3u, 2u});
+    // 3D, two not selected dimensions
+    runAllPolicies.template operator()<CVec<uint32_t, 2u>>(Vec{4u, 4u, 48u}, Vec{2u, 3u, 4u});
+    runAllPolicies.template operator()<CVec<uint32_t, 0u>>(Vec{37u, 2u, 2u}, Vec{2u, 3u, 5u});
+    // 3D, one not selected dimension
+    runAllPolicies.template operator()<CVec<uint32_t, 1u, 2u>>(Vec{3u, 7u, 9u}, Vec{3u, 2u, 2u});
+    // 4D, three not selected dimensions
+    runAllPolicies.template operator()<CVec<uint32_t, 3u>>(Vec{2u, 2u, 2u, 61u}, Vec{2u, 3u, 2u, 3u});
+}

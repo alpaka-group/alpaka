@@ -64,22 +64,25 @@ namespace alpaka
             auto threadIndex = typename ALPAKA_TYPEOF(m_threadIdx)::UniVec{m_threadIdx};
             auto numThreads = typename ALPAKA_TYPEOF(m_threadCount)::UniVec{m_threadCount};
 
-            // map not selected dimensions to the slowest selected dimension
+            /* Map the not selected dimensions to the slowest selected dimension.
+             *
+             * The not selected thread indices are linearized (row-major over the not selected dimensions) and the
+             * result is used as the slowest part of the slowest selected dimension. This keeps the mapping a
+             * bijection: each thread of the original space gets a unique index within the new space.
+             */
+            constexpr auto slowestSelectedDim = T_CSelect{}[0];
+            auto foldedIdx = IdxType{0};
+            auto foldedCount = IdxType{1};
             for(uint32_t x = 0u; x < notSelectedDims.dim(); ++x)
             {
                 auto d = notSelectedDims[x];
-                auto old = threadIndex[d];
+                foldedIdx = foldedIdx * numThreads[d] + threadIndex[d];
+                foldedCount *= numThreads[d];
                 threadIndex[d] = 0u;
-                threadIndex[T_CSelect{}[0]] += old * numThreads[T_CSelect{}[0]];
-            }
-
-            for(uint32_t x = 0u; x < notSelectedDims.dim(); ++x)
-            {
-                auto d = notSelectedDims[x];
-                auto old = numThreads[d];
                 numThreads[d] = 1u;
-                numThreads[T_CSelect{}[0]] *= old;
             }
+            threadIndex[slowestSelectedDim] += foldedIdx * numThreads[slowestSelectedDim];
+            numThreads[slowestSelectedDim] *= foldedCount;
 
             return ThreadSpace<ALPAKA_TYPEOF(threadIndex), ALPAKA_TYPEOF(numThreads)>{threadIndex, numThreads};
         }
