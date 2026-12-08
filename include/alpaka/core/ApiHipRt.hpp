@@ -13,6 +13,16 @@
 
 namespace alpaka
 {
+
+#    if ALPAKA_LANG_HIP < ALPAKA_VERSION_NUMBER(10, 1, 0)
+    /** This kernel is used to trigger the default stream initialization.
+     *
+     * Kernel to trigger the device initialization for HIP versions which does not provide hipInitDevice().
+     */
+    static __global__ void KernelDeviceInit()
+    {
+    }
+#    endif
     struct ApiHipRt
     {
         // Names
@@ -450,6 +460,16 @@ namespace alpaka
         static inline Extent_t makeExtent(size_t w, size_t h, size_t d)
         {
             return ::make_hipExtent(w, h, d);
+        }
+
+        static inline Error_t deviceInit(int deviceIdx)
+        {
+#    if ALPAKA_LANG_HIP < ALPAKA_VERSION_NUMBER(10, 1, 0)
+            KernelDeviceInit<<<1, 1, 0, 0>>>();
+            return ApiInterface::streamSynchronize(0);
+#    else
+            return ::hipInitDevice(deviceIdx, 0, 0);
+#    endif
         }
     };
 
