@@ -117,16 +117,35 @@ namespace alpaka
             }
         };
 
-        template<concepts::GpuType T_DeviceKind>
-        struct GetNumPipelines::Op<api::OneApi, T_DeviceKind>
+        template<>
+        struct GetNumPipelines::Op<api::OneApi, deviceKind::AmdGpu>
         {
-            constexpr uint32_t operator()(api::OneApi const, T_DeviceKind const) const
+            constexpr uint32_t operator()(api::OneApi const, deviceKind::AmdGpu const) const
             {
-                /* AMD GPUs SIMD units will be interpreted as pipelines, CUDA GPUs using 2 pipelines (2 warp schedular)
-                 * @TODO check INTEL GPUs
-                 */
-                constexpr uint32_t numPipes = 4u;
-                return numPipes;
+                // following the specification we use in the native HIP implementation
+                return 4u;
+            }
+        };
+
+        template<>
+        struct GetNumPipelines::Op<api::OneApi, deviceKind::NvidiaGpu>
+        {
+            constexpr uint32_t operator()(api::OneApi const, deviceKind::NvidiaGpu const) const
+            {
+                // following the specification we use in the native CUDA implementation
+                return 2u;
+            }
+        };
+
+        template<>
+        struct GetNumPipelines::Op<api::OneApi, deviceKind::IntelGpu>
+        {
+            constexpr uint32_t operator()(api::OneApi const, deviceKind::IntelGpu const) const
+            {
+                // Using 4 as pipeline value is freely chosen and follows the value from alpaka 3.0. where we set it to
+                // the largest value (it is 4 for AMD GPUs)
+                // @todo validate this value for INTEL GPUs
+                return 4u;
             }
         };
 
