@@ -119,6 +119,11 @@ namespace alpaka
             return ::cudaDeviceGetLimit(pValue, limit);
         }
 
+        static inline Error_t deviceInit(int device)
+        {
+            return ::cudaInitDevice(device, 0, 0);
+        }
+
         static inline Error_t deviceReset()
         {
             return ::cudaDeviceReset();
