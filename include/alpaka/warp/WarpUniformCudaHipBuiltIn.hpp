@@ -320,11 +320,11 @@ namespace alpaka::warp
                 WarpUniformCudaHipBuiltIn::mask_type mask,
                 T val) -> WarpUniformCudaHipBuiltIn::mask_type
             {
-#        if(defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))                \
+#        if (defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))               \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
                 return __match_any_sync(mask, val);
 #        else
-		# error P100 architucture is not supported
+#            error P100 architucture is not supported
 #        endif
             }
         };
@@ -339,7 +339,7 @@ namespace alpaka::warp
                 T val,
                 std::int32_t* predicate) -> WarpUniformCudaHipBuiltIn::mask_type
             {
-#        if(defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))                \
+#        if (defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))               \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
                 return __match_all_sync(mask, val, predicate);
 #        else
