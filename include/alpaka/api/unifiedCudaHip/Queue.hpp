@@ -160,11 +160,11 @@ namespace alpaka::onHost
              *
              * For a non-blocking queue this operation is a no-Op.
              */
-            void conditionalWait([[maybe_unused]] typename ApiInterface::Event_t nativeEvent) const
+            void conditionalWait(unifiedCudaHip::Event<T_Device> const& event) const
             {
                 if(m_isBlocking)
                 {
-                    ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::eventSynchronize(nativeEvent));
+                    event.wait();
                 }
             }
 
@@ -211,9 +211,7 @@ namespace alpaka::onHost
 
             void waitFor(unifiedCudaHip::Event<T_Device>& event)
             {
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
-                    ApiInterface,
-                    ApiInterface::streamWaitEvent(getNativeHandle(), internal::getNativeHandle(event), 0));
+                event.streamWait(getNativeHandle());
                 // Wait for the stream only, the event should be finished after the stream operation is finished.
                 conditionalWait();
             }
@@ -539,13 +537,9 @@ namespace alpaka::onHost
             void operator()(unifiedCudaHip::Queue<T_Device>& queue, T_Event& event) const
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::event + onHost::logger::queue);
-                using ApiInterface = typename unifiedCudaHip::Queue<T_Device>::ApiInterface;
-                typename ApiInterface::Event_t nativeEvent = internal::getNativeHandle(event);
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
-                    ApiInterface,
-                    ApiInterface::eventRecord(nativeEvent, queue.getNativeHandle()));
+                event.record(queue.getNativeHandle());
 
-                queue.conditionalWait(nativeEvent);
+                queue.conditionalWait(event);
             }
         };
 
