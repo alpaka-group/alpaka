@@ -33,8 +33,13 @@ image_warning_cache: list[str] = []
 def get_custom_image_name(combination: bashi.Combination) -> str:
     """Return a custom CI image for combinations not covered by the alpaka CI registry."""
 
-    if combination[DEVICE_COMPILER].name == HIPCC and combination[DEVICE_COMPILER].version == Version("10.0"):
-        return "rocm/dev-ubuntu-24.04:10.0.0-full"
+    if combination[DEVICE_COMPILER].name == HIPCC:
+        if combination[DEVICE_COMPILER].version == Version("10.0"):
+            return "rocm/dev-ubuntu-24.04:10.0.0-full"
+        if combination[DEVICE_COMPILER].version == Version("10.1"):
+            return "rocm/dev-ubuntu-24.04:10.1.0-full"
+        if combination[DEVICE_COMPILER].version == Version("10.2"):
+            return "rocm/dev-ubuntu-24.04:10.2.0-full"
 
     return ""
 
