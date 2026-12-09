@@ -101,3 +101,8 @@ def set_generic_variables(variables: dict[str, Any], combination: bashi.Combinat
     variables["APCI_RUN_CTEST"] = (
         "OFF" if combination[JOB_EXECUTION_TYPE].version == CI_PIPELINE_COMPILE_ONLY_VER else "ON"
     )
+
+    # workaround github clone issues: https://github.com/orgs/community/discussions/206581
+    variables["GIT_CONFIG_COUNT"] = "1"
+    variables["GIT_CONFIG_KEY_0"] = "http.https://github.com.version"
+    variables["GIT_CONFIG_VALUE_0"] = "HTTP/1.1"
