@@ -58,6 +58,27 @@ struct UniformRandomVectorKernel
 
 // END-TUTORIAL-randomVectorKernel
 
+// BEGIN-TUTORIAL-randomIntKernel
+struct DiceKernel
+{
+    ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto out, uint32_t seed)
+        const
+    {
+        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
+        // globally unique seed created from a base seed and the thread index within the grid
+        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
+        // closed interval: 1 and 6 are both possible results
+        auto const dice = rand::distribution::UniformInt<int32_t>{1, 6};
+
+        for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents()}))
+        {
+            out[idx] = dice(engine);
+        }
+    }
+};
+
+// END-TUTORIAL-randomIntKernel
+
 // BEGIN-TUTORIAL-randomIntervalsKernel
 struct IntervalExamplesKernel
 {
@@ -154,6 +175,37 @@ TEMPLATE_LIST_TEST_CASE("tutorial random numbers", "[docs]", docs::test::TestBac
     onHost::wait(queue);
     for(float const value : hostValues)
         CHECK((value >= 0.0f && value < 1.0f));
+}
+
+TEMPLATE_LIST_TEST_CASE("tutorial random integers", "[docs]", docs::test::TestBackends)
+{
+    auto cfg = TestType::makeDict();
+    auto exec = alpaka::getExecutor(cfg);
+
+    auto selector = onHost::makeDeviceSelector(cfg);
+    if(!selector.isAvailable())
+        return;
+    onHost::concepts::Device auto device = selector.makeDevice(0);
+    onHost::Queue queue = device.makeQueue(queueKind::blocking);
+
+    std::array<int32_t, 256u> hostValues{};
+    auto diceBuffer = onHost::allocLike(device, hostValues);
+
+    onHost::concepts::FrameSpec auto frameSpec = onHost::getFrameSpec(device, exec, diceBuffer.getExtents());
+    queue.enqueue(frameSpec, KernelBundle{DiceKernel{}, diceBuffer, 42u});
+
+    onHost::memcpy(queue, hostValues, diceBuffer);
+    onHost::wait(queue);
+
+    std::array<bool, 6u> seen{};
+    for(auto value : hostValues)
+    {
+        REQUIRE(value >= 1);
+        REQUIRE(value <= 6);
+        seen[static_cast<size_t>(value - 1)] = true;
+    }
+    for(auto faceSeen : seen)
+        CHECK(faceSeen);
 }
 
 TEMPLATE_LIST_TEST_CASE("tutorial random intervals", "[docs]", docs::test::TestBackends)
