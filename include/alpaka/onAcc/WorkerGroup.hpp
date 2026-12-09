@@ -132,7 +132,13 @@ namespace alpaka::onAcc
          * All threads are in the same worker group.
          * If used with onAcc::makeIdxMap(), any thread is getting all indices of the range.
          */
-        constexpr auto allThreads = WorkerGroup{origin::thread, unit::threads};
+        constexpr auto thread = WorkerGroup{origin::thread, unit::threads};
+
+        /** Represent the identity of the executor thread. (deprecated)
+         *
+         * @copydetails thread
+         */
+        [[deprecated]] constexpr auto allThreads = thread;
     } // namespace worker
 
 } // namespace alpaka::onAcc
