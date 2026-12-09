@@ -186,7 +186,7 @@ struct IotaKernelNDSelection
             static_assert(alpaka::concepts::Dim<ALPAKA_TYPEOF(dataOffset), 3>);
             // All threads in a block now iterates over the dimensions sliced out in the for loop above.
             for(auto fullDataIdx :
-                onAcc::makeIdxMap(acc, onAcc::worker::allThreads, IdxRange{dataOffset, outExtents})[T_Selection{}])
+                onAcc::makeIdxMap(acc, onAcc::worker::thread, IdxRange{dataOffset, outExtents})[T_Selection{}])
             {
                 for(auto elemIdx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{chunkSize}))
                     // only elemIdx 1 is applying the change

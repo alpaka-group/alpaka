@@ -76,7 +76,7 @@ namespace haccmkAlpaka
                 float yyi = yy[i];
                 float zzi = zz[i];
 
-                auto simdGrid = onAcc::SimdAlgo{onAcc::worker::allThreads};
+                auto simdGrid = onAcc::SimdAlgo{onAcc::worker::thread};
                 move = simdGrid.transformReduce(
                     acc,
                     Vec{n2},
