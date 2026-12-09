@@ -324,7 +324,7 @@ namespace alpaka::warp
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
                 return __match_any_sync(mask, val);
 #        else
-#            error P100 architucture is not supported
+#            warning P100 architucture is not supported
 #        endif
             }
         };
