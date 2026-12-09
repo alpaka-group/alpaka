@@ -132,6 +132,7 @@ namespace alpaka
             : m_iDevice(iDevice)
             , m_DevGenericImpl(std::make_shared<alpaka::detail::DevGenericImpl<IDeviceQueue>>())
         {
+            ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(TApi::deviceInit(iDevice));
         }
 
         int m_iDevice;
