@@ -36,16 +36,16 @@ namespace alpaka::onHost
                 , m_properties{internal::getDeviceProperties(*m_platform.get(), m_idx)}
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::device);
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::setDevice(idx));
-                /* This has the advantages: CUDA and HIP is not allocating the device when
-                 * you call `cudaSetDevice()` and if the device is set into the process exclusive mode and a second
-                 * process try to use the device the follow-up call will fail. By allocating a stream we know if the
-                 * device is usable and can clearly communicate it to the user.
-                 * The device allocation is now following alpaka 2.x behaviour where we did it since the beginning.
+                /* CUDA and HIP is not allocating the device when you call `cudaSetDevice()` and if the device is set
+                 * into the process exclusive mode and a second process try to use the device the follow-up call will
+                 * fail. By creating the device context we can proof if the device is usable and can clearly
+                 * communicate it to the user. The device allocation workflow is following alpaka 2.x behavior where we
+                 * create a stream to prove if a device can be used. The difference compared to alpaka 2.x is that we
+                 * use the device initialization function to create the context for the device. Initializing the device
+                 * should also work around the ROCM issue https://github.com/ROCm/rocm-systems/issues/10529 equal.
                  */
-                typename ApiInterface::Stream_t defaultStream = {};
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::streamCreate(&defaultStream));
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::streamDestroy(defaultStream));
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::deviceInit(m_idx));
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::setDevice(idx));
             }
 
             ~Device()

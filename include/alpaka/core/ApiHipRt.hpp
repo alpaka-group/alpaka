@@ -451,6 +451,21 @@ namespace alpaka
         {
             return ::make_hipExtent(w, h, d);
         }
+
+        static inline Error_t deviceInit(int deviceIdx)
+        {
+#    if ALPAKA_LANG_HIP < ALPAKA_VERSION_NUMBER(7, 16, 0)
+            auto const error = ::hipSetDevice(deviceIdx);
+            if(error != hipSuccess)
+                return error;
+
+            // Create the default stream if not available already
+            auto const status = ::hipStreamQuery(hipStreamLegacy);
+            return status == hipErrorNotReady ? hipSuccess : status;
+#    else
+            return ::hipInitDevice(deviceIdx, 0, 0);
+#    endif
+        }
     };
 
 } // namespace alpaka

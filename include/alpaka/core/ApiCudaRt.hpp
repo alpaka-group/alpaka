@@ -413,6 +413,11 @@ namespace alpaka
         {
             return ::make_cudaExtent(w, h, d);
         }
+
+        static inline Error_t deviceInit(int deviceIdx)
+        {
+            return ::cudaInitDevice(deviceIdx, 0, 0);
+        }
     };
 
 } // namespace alpaka
