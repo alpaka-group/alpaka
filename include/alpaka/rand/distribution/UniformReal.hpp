@@ -7,6 +7,7 @@
 #include "alpaka/rand/concepts.hpp"
 #include "alpaka/rand/distribution/interval.hpp"
 #include "alpaka/rand/engine/philox/philox.hpp"
+#include "alpaka/rand/utility.hpp"
 
 namespace alpaka::rand::distribution::internal
 {
@@ -116,89 +117,20 @@ namespace alpaka::rand::distribution::internal
         };
     };
 
-    /** Number of random bytes one engine call provides.
-     *
-     * Taken from the value range because the result type can be wider: std::mt19937 returns 32 random bits in a 64 bit
-     * type on LP64 platforms.
-     */
-    template<typename T_Engine>
-    consteval uint32_t randomBytesPerCall()
-    {
-        if constexpr(concepts::UniformStdEngine<T_Engine>)
-        {
-            constexpr bool is32Bit = T_Engine::max() == std::numeric_limits<uint32_t>::max();
-            constexpr bool is64Bit = T_Engine::max() == std::numeric_limits<uint64_t>::max();
-            static_assert(
-                T_Engine::min() == 0u && (is32Bit || is64Bit),
-                "The values of the random engine must cover exactly 32 or 64 bits!");
-            return is32Bit ? 4u : 8u;
-        }
-        else
-            return static_cast<uint32_t>(sizeof(std::invoke_result_t<T_Engine&>));
-    }
-
-    /** Adapt the bit length of the engine output to match the target type.
-     * This is the default case where the number of random bits already matches and thus the engine is simply invoked.
-     */
-    template<typename T_Engine, uint32_t T_byteLengthEngineResult, uint32_t T_byteLengthRealType>
-    struct BitLengthConformityAdapter
-    {
-        static_assert(
-            (T_byteLengthEngineResult == 4u || T_byteLengthRealType == 8u),
-            "Result returned by the randomBitGenerator does not have a length that is accepted by the uniformReal "
-            "distribution!");
-        static_assert(
-            (T_byteLengthEngineResult == 8u || T_byteLengthRealType == 4u),
-            "The requested floating point type does not have a length that is accepted by the uniformReal "
-            "distribution!");
-        static_assert(
-            T_byteLengthEngineResult == T_byteLengthRealType,
-            "By logic this should never fail in case the compiler accepts the specialization of the adapter!");
-
-        constexpr auto operator()(T_Engine& engine)
-        {
-            // the engine's result type can be wider than its values
-            return static_cast<std::conditional_t<T_byteLengthRealType == 4u, uint32_t, uint64_t>>(engine());
-        }
-    };
-
-    /** Adapts a 32-bit engine output to a 64-bit value. This involves invoking the engine twice. */
-    template<typename T_Engine>
-    struct BitLengthConformityAdapter<T_Engine, 4u, 8u>
-    {
-        constexpr auto operator()(T_Engine& engine)
-        {
-            // separate statement: the operands of | are unsequenced
-            auto const high = static_cast<uint64_t>(engine());
-            return high << 32u | static_cast<uint64_t>(engine());
-        }
-    };
-
-    /** Adapt a 64-bit engine output to a 32-bit value. Uses a simple narrowing conversion.*/
-    template<typename T_Engine>
-    struct BitLengthConformityAdapter<T_Engine, 8u, 4u>
-    {
-        constexpr auto operator()(T_Engine& engine)
-        {
-            return static_cast<uint32_t>(engine());
-        }
-    };
-
     /** Generate a floating-point value in the requested interval.
      *
-     * Adapts the engine output to the required bit length and converts the integer
-     * to a normalized floating point value in the requested interval */
+     * Draws as many random bits as @p T_Result has and converts them to a normalized floating point value in the
+     * requested interval */
     template<concepts::Interval T_Interval, std::floating_point T_Result, typename T_Engine>
     constexpr auto getNormalizedUniformReal(T_Engine& engine) -> T_Result
     {
-        // generates an integer the length of the size T_Result
-        auto adaptedBits = BitLengthConformityAdapter<
-            T_Engine,
-            randomBytesPerCall<T_Engine>(),
-            static_cast<uint32_t>(sizeof(T_Result))>{}(engine);
-        // convert randomBits into the required floating-point type, while respecting the requested bounds criteria
-        return IntervalAwareConversion<T_Engine, T_Interval, ALPAKA_TYPEOF(adaptedBits), T_Result>{}(adaptedBits);
+        using Conversion = IntervalAwareConversion<T_Engine, T_Interval, rand::internal::BitsFor<T_Result>, T_Result>;
+        if constexpr(concepts::UniformStdEngine<T_Engine>)
+            return Conversion{}(rand::internal::drawBits<T_Result>(engine));
+        else // vectorDispatchWrapper returns the requested number of bits
+            return Conversion{}(engine());
     }
+
     template<concepts::UniformVectorEngine T_Engine, uint32_t T_resultSize, uint32_t T_elemSize, uint32_t T_elems>
     struct vectorDispatchWrapper;
 

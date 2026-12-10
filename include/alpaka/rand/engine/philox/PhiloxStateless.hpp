@@ -7,7 +7,7 @@
 
 #include "alpaka/Vec.hpp"
 #include "alpaka/rand/engine/philox/PhiloxConstants.hpp"
-#include "alpaka/rand/engine/philox/multiplyAndSplit64to32.hpp"
+#include "alpaka/rand/utility.hpp"
 
 #include <utility>
 
@@ -73,8 +73,8 @@ namespace alpaka::rand::engine::internal
         static constexpr auto singleRound(Counter const& counter, Key const& key)
         {
             std::uint32_t h0, l0, h1, l1;
-            multiplyAndSplit64to32(counter[0], PhiloxConstants::multipliter4x32p0(), h0, l0);
-            multiplyAndSplit64to32(counter[2], PhiloxConstants::multipliter4x32p1(), h1, l1);
+            rand::internal::multiplyAndSplit64to32(counter[0], PhiloxConstants::multipliter4x32p0(), h0, l0);
+            rand::internal::multiplyAndSplit64to32(counter[2], PhiloxConstants::multipliter4x32p1(), h1, l1);
             return Counter{h1 ^ counter[1] ^ key[0], l1, h0 ^ counter[3] ^ key[1], l0};
         }
 
