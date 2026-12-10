@@ -38,6 +38,15 @@ Launching the Kernel:
     :dedent:
 
 
+With the vector engine ``rand::engine::Philox4x32x10Vector`` a distribution returns one value per engine lane, e.g. ``Vec<float, 4>``.
+Lane ``i`` of vector ``n`` corresponds to number ``4 n + i`` of ``Philox4x32x10`` with the same seed.
+
+  .. literalinclude:: ../../snippets/example/170_random.cpp
+    :language: cpp
+    :start-after: BEGIN-TUTORIAL-randomVectorKernel
+    :end-before: END-TUTORIAL-randomVectorKernel
+    :dedent:
+
 Uniform distributions are mostly used for probabilities, random offsets, randomized initialization, and rejection sampling.
 Normal distributions are used for noise models, perturbations around a mean value, and many Monte Carlo methods.
 

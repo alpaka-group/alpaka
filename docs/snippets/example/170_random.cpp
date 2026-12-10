@@ -36,6 +36,28 @@ struct UniformRandomKernel
 
 // END-TUTORIAL-randomKernel
 
+// BEGIN-TUTORIAL-randomVectorKernel
+struct UniformRandomVectorKernel
+{
+    ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto out, uint32_t seed)
+        const
+    {
+        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
+        // the vector engine returns four numbers per call, the distribution one value per number: Vec<float, 4>
+        rand::engine::Philox4x32x10Vector engine(seed + threadIdxInGrid);
+        rand::distribution::UniformReal const distribution{0.0f, 1.0f, rand::interval::co};
+
+        for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents().x() / 4u}))
+        {
+            alpaka::concepts::Vector auto const values = distribution(engine);
+            for(uint32_t lane = 0u; lane < 4u; ++lane)
+                out[idx * 4u + lane] = values[lane];
+        }
+    }
+};
+
+// END-TUTORIAL-randomVectorKernel
+
 // BEGIN-TUTORIAL-randomIntervalsKernel
 struct IntervalExamplesKernel
 {
@@ -123,6 +145,15 @@ TEMPLATE_LIST_TEST_CASE("tutorial random numbers", "[docs]", docs::test::TestBac
 
     CHECK(sum > 0.0f);
     CHECK(sum < 8.0f);
+
+    // the vector engine kernel writes four values per thread; out-of-range values detect unwritten elements
+    hostValues.fill(2.0f);
+    onHost::memcpy(queue, randomBuffer, hostValues);
+    queue.enqueue(frameSpec, KernelBundle{UniformRandomVectorKernel{}, randomBuffer, 1234u});
+    onHost::memcpy(queue, hostValues, randomBuffer);
+    onHost::wait(queue);
+    for(float const value : hostValues)
+        CHECK((value >= 0.0f && value < 1.0f));
 }
 
 TEMPLATE_LIST_TEST_CASE("tutorial random intervals", "[docs]", docs::test::TestBackends)
