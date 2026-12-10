@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <limits>
 #include <random>
@@ -36,14 +37,33 @@ struct UniformRealKernel
     {
         rand::distribution::UniformReal distribution(minF, maxF, T_Interval{});
 
-        auto linearGridThreadIndex = alpaka::linearize(acc[layer::thread].count(), acc[layer::thread].idx());
+        // index within the grid, so blocks do not repeat each other's numbers
+        std::integral auto linearGridThreadIndex = alpaka::linearize(
+            acc.getExtentsOf(onAcc::origin::grid, onAcc::unit::threads),
+            acc.getIdxWithin(onAcc::origin::grid, onAcc::unit::threads));
         // checks to prevent overflow are unnecessary in this case
         std::unsigned_integral auto seedTx = seed + linearGridThreadIndex;
         T_Engine engine(seedTx);
-        for(auto w : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents()}))
+        if constexpr(rand::concepts::UniformVectorEngine<T_Engine>)
         {
-            res[w] = distribution(engine);
-        };
+            // one call gives one value per engine lane, written to consecutive elements
+            constexpr uint32_t lanes = ALPAKA_TYPEOF(distribution(engine))::dim();
+            for(alpaka::concepts::Vector auto w :
+                onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents() / lanes}))
+            {
+                alpaka::concepts::Vector auto const values = distribution(engine);
+                for(uint32_t lane = 0u; lane < lanes; ++lane)
+                    res[w * lanes + lane] = values[lane];
+            }
+        }
+        else
+        {
+            for(alpaka::concepts::Vector auto w :
+                onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents()}))
+            {
+                res[w] = distribution(engine);
+            }
+        }
     }
 };
 

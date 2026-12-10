@@ -19,6 +19,7 @@ namespace alpaka::rand::distribution
          * Generates independent standard normal samples from a uniform
          * scalar engine. The implementation caches the second sample so
          * that a pair of uniforms yields two normal values.
+         * A vector engine gives one normal value per lane (lane pairs (0, 1), (2, 3), ...) without a cache.
          *
          * Ref.: G. E. P. Box and M. E. Muller, "A Note on the Generation of Random Normal Deviates,"
          */
@@ -53,6 +54,25 @@ namespace alpaka::rand::distribution
                 return z0;
             }
 
+            template<concepts::UniformVectorEngine T_Rng>
+            constexpr auto operator()(T_Rng& rng) const -> alpaka::concepts::Vector<T_Fp> auto
+            {
+                constexpr UniformReal uniformDist{T_Fp{0}, T_Fp{1}, interval::oo};
+                alpaka::concepts::Vector auto const u = uniformDist(rng);
+                constexpr uint32_t dim = ALPAKA_TYPEOF(u)::dim();
+                static_assert(dim % 2u == 0u, "Box-Muller needs an even number of engine lanes.");
+
+                Vec<T_Fp, dim> z{};
+                for(uint32_t i = 0u; i < dim; i += 2u)
+                {
+                    T_Fp r = math::sqrt(T_Fp{-2} * math::log(u[i]));
+                    T_Fp theta = T_Fp{2} * static_cast<T_Fp>(M_PI) * u[i + 1u];
+                    z[i] = r * math::cos(theta);
+                    z[i + 1u] = r * math::sin(theta);
+                }
+                return z;
+            }
+
         private:
             T_Fp m_secondRngNumber{};
             bool m_hasSecondRngNumber = false;
@@ -72,6 +92,7 @@ namespace alpaka::rand::distribution
     template<std::floating_point T_Result>
     struct NormalReal
     {
+        /// element type of the result: operator() returns Vec<ResultType, dim> for a vector engine
         using ResultType = T_Result;
 
         /**
@@ -97,7 +118,7 @@ namespace alpaka::rand::distribution
 
         /** Selects a value from a normal (-/gaussian) distribution for the configured (mean,stdDev) settings.
          *
-         * @param engine a random engine conforming to the `UniformRandomEngine` concept
+         * @param engine a random engine conforming to the `UniformStdEngine` concept
          * (currently accepts stdlib uniform engines and alpaka engines included in the alpaka::rand::engine namespace)
          * @return a floating-point value sampled from the configured distribution.
          */
@@ -105,6 +126,22 @@ namespace alpaka::rand::distribution
         constexpr ResultType operator()(T_Engine& engine)
         {
             return m_impl(engine) * m_stdDev + m_mean;
+        }
+
+        /** Selects one value per engine lane from the normal distribution, see operator() for scalar engines.
+         *
+         * The vector path keeps no state, therefore this overload is const.
+         *
+         * @tparam T_Engine vector engine type with an even lane count
+         * @param engine a random engine conforming to the `UniformVectorEngine` concept
+         * @return Vec<ResultType, dim> with one sampled value per engine lane
+         */
+        template<concepts::UniformVectorEngine T_Engine>
+        constexpr auto operator()(T_Engine& engine) const -> alpaka::concepts::Vector<T_Result> auto
+        {
+            alpaka::concepts::Vector auto const z = m_impl(engine);
+            return Vec<ResultType, ALPAKA_TYPEOF(z)::dim()>{[&](auto i) constexpr
+                                                            { return z[i.value] * m_stdDev + m_mean; }};
         }
 
     private:

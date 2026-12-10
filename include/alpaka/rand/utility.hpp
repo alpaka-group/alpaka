@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "alpaka/Vec.hpp"
 #include "alpaka/core/common.hpp"
 #include "alpaka/rand/concepts.hpp"
 
@@ -164,23 +165,61 @@ namespace alpaka::rand::internal
     template<typename T_Result>
     using BitsFor = std::conditional_t<sizeof(T_Result) == 8u, std::uint64_t, std::uint32_t>;
 
-    /** Draw random bits with the size of @p T_Result from a scalar engine.
+    /** Draw random bits with the size of @p T_Result from an engine.
      *
-     * The number of random bits per engine call is taken from the engine's value range, see engineWordBytes():
+     * A scalar engine (UniformStdEngine) gives one unsigned integer with the size of @p T_Result. The number of
+     * random bits per engine call is taken from the engine's value range (engineWordBytes()):
      * 8 bytes from a 4 byte engine take two engine calls (first call in the upper 32 bits), 4 bytes from an 8 byte
      * engine keep the low 32 bits of one call.
      *
+     * A vector engine (UniformVectorEngine) gives a Vec with one unsigned integer per engine lane, every lane is
+     * used:
+     * - lane size == result size: the engine result is returned unchanged (one engine call).
+     * - 4 byte lanes, 8 byte result: two engine calls, lane i is `first[i] << 32 | second[i]`.
+     * - 8 byte lanes, 4 byte result: one engine call, every lane is narrowed to its low 32 bits; the upper 32 bits
+     *   of each lane are discarded.
+     *
      * @tparam T_Result type the bits are drawn for, only its size (4 or 8 bytes) matters
-     * @param engine random engine with min() == 0 and max() == 2^32 - 1 or 2^64 - 1, advanced by one or two calls
-     * @return unsigned integer with the size of @p T_Result, all bits are random
+     * @tparam T_Engine scalar engine (UniformStdEngine) or vector engine (UniformVectorEngine) with unsigned 4 or 8
+     *         byte lanes
+     * @param engine random engine with min() == 0 and max() == 2^32 - 1 or 2^64 - 1 (per lane for a vector
+     *        engine), advanced by one or two calls
+     * @return BitsFor<T_Result> for a scalar engine, Vec<BitsFor<T_Result>, dim> for a vector engine with dim lanes;
+     *         all bits are random
      */
-    template<typename T_Result, concepts::UniformStdEngine T_Engine>
-    constexpr auto drawBits(T_Engine& engine) -> BitsFor<T_Result>
+    template<typename T_Result, concepts::UniformRandomEngine T_Engine>
+    constexpr auto drawBits(T_Engine& engine) -> alpaka::concepts::VectorOrScalar<BitsFor<T_Result>> auto
     {
         static_assert(sizeof(T_Result) == 4u || sizeof(T_Result) == 8u, "Only 4 and 8 byte results are supported.");
-        return static_cast<BitsFor<T_Result>>(BitLengthConformityAdapter<
-                                              T_Engine,
-                                              engineWordBytes<T_Engine>(),
-                                              static_cast<uint32_t>(sizeof(T_Result))>{}(engine));
+        if constexpr(concepts::UniformStdEngine<T_Engine>)
+        {
+            return static_cast<BitsFor<T_Result>>(BitLengthConformityAdapter<
+                                                  T_Engine,
+                                                  engineWordBytes<T_Engine>(),
+                                                  static_cast<uint32_t>(sizeof(T_Result))>{}(engine));
+        }
+        else
+        {
+            using Bits = BitsFor<T_Result>;
+            using EngineResult = std::remove_cvref_t<decltype(engine())>;
+            using Lane = typename EngineResult::value_type;
+            static_assert(std::unsigned_integral<Lane>, "Vector engine lanes must be unsigned integers.");
+            static_assert(sizeof(Lane) == 4u || sizeof(Lane) == 8u, "Only 4 and 8 byte engine lanes are supported.");
+            constexpr uint32_t dim = EngineResult::dim();
+
+            if constexpr(sizeof(Lane) == 4u && sizeof(T_Result) == 8u)
+            {
+                alpaka::concepts::Vector<Lane> auto const hi = engine();
+                alpaka::concepts::Vector<Lane> auto const lo = engine();
+                return Vec<Bits, dim>{
+                    [&](auto i) constexpr
+                    { return static_cast<Bits>(hi[i.value]) << 32u | static_cast<Bits>(lo[i.value]); }};
+            }
+            else
+            {
+                alpaka::concepts::Vector<Lane> auto const lanes = engine();
+                return Vec<Bits, dim>{[&](auto i) constexpr { return static_cast<Bits>(lanes[i.value]); }};
+            }
+        }
     }
 } // namespace alpaka::rand::internal
