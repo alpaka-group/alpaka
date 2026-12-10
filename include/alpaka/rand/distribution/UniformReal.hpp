@@ -116,8 +116,29 @@ namespace alpaka::rand::distribution::internal
         };
     };
 
+    /** Number of random bytes one engine call provides.
+     *
+     * Taken from the value range because the result type can be wider: std::mt19937 returns 32 random bits in a 64 bit
+     * type on LP64 platforms.
+     */
+    template<typename T_Engine>
+    consteval uint32_t randomBytesPerCall()
+    {
+        if constexpr(concepts::UniformStdEngine<T_Engine>)
+        {
+            constexpr bool is32Bit = T_Engine::max() == std::numeric_limits<uint32_t>::max();
+            constexpr bool is64Bit = T_Engine::max() == std::numeric_limits<uint64_t>::max();
+            static_assert(
+                T_Engine::min() == 0u && (is32Bit || is64Bit),
+                "The values of the random engine must cover exactly 32 or 64 bits!");
+            return is32Bit ? 4u : 8u;
+        }
+        else
+            return static_cast<uint32_t>(sizeof(std::invoke_result_t<T_Engine&>));
+    }
+
     /** Adapt the bit length of the engine output to match the target type.
-     * This is the default case where the engine result type already matches and thus the engine is simply invoked.
+     * This is the default case where the number of random bits already matches and thus the engine is simply invoked.
      */
     template<typename T_Engine, uint32_t T_byteLengthEngineResult, uint32_t T_byteLengthRealType>
     struct BitLengthConformityAdapter
@@ -136,7 +157,8 @@ namespace alpaka::rand::distribution::internal
 
         constexpr auto operator()(T_Engine& engine)
         {
-            return engine();
+            // the engine's result type can be wider than its values
+            return static_cast<std::conditional_t<T_byteLengthRealType == 4u, uint32_t, uint64_t>>(engine());
         }
     };
 
@@ -146,7 +168,9 @@ namespace alpaka::rand::distribution::internal
     {
         constexpr auto operator()(T_Engine& engine)
         {
-            return static_cast<uint64_t>(engine()) << 32u | static_cast<uint64_t>(engine());
+            // separate statement: the operands of | are unsequenced
+            auto const high = static_cast<uint64_t>(engine());
+            return high << 32u | static_cast<uint64_t>(engine());
         }
     };
 
@@ -167,11 +191,10 @@ namespace alpaka::rand::distribution::internal
     template<concepts::Interval T_Interval, std::floating_point T_Result, typename T_Engine>
     constexpr auto getNormalizedUniformReal(T_Engine& engine) -> T_Result
     {
-        using EngineResult = std::remove_cvref_t<decltype(engine())>;
         // generates an integer the length of the size T_Result
         auto adaptedBits = BitLengthConformityAdapter<
             T_Engine,
-            static_cast<uint32_t>(sizeof(EngineResult)),
+            randomBytesPerCall<T_Engine>(),
             static_cast<uint32_t>(sizeof(T_Result))>{}(engine);
         // convert randomBits into the required floating-point type, while respecting the requested bounds criteria
         return IntervalAwareConversion<T_Engine, T_Interval, ALPAKA_TYPEOF(adaptedBits), T_Result>{}(adaptedBits);
@@ -249,7 +272,8 @@ namespace alpaka::rand::distribution
      * adhering to the 'UniformRandomEngine' concept, which includes std uniform engines.
      *
      * **Supported result types:** `float`, `double`
-     * **Supported engine result widths:** 32-bit and 64-bit unsigned integers.
+     * **Supported engines:** the values must cover exactly 32 or 64 bits (checked at compile time), e.g. std::mt19937
+     * but not std::minstd_rand.
      *
      * @note This distribution is subject to a small non-uniform bias; see
      *       **UniformReal::operator()** for details.
