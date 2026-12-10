@@ -5,7 +5,7 @@
 #pragma once
 
 #include "alpaka/rand/engine/philox/PhiloxBaseCommon.hpp"
-#include "alpaka/rand/engine/philox/multiplyAndSplit64to32.hpp"
+#include "alpaka/rand/utility.hpp"
 
 #include <utility>
 
@@ -120,7 +120,12 @@ namespace alpaka::rand::engine::internal
          * @param offset Skip \a offset numbers from the start of the subsequence
          */
         constexpr PhiloxSingle(uint64_t seed = 0, uint64_t subsequence = 0, uint64_t offset = 0)
-            : Base(State{{0, 0, 0, 0}, {low32Bits(seed), high32Bits(seed)}, {0, 0, 0, 0}, 0u})
+            : Base(
+                  State{
+                      {0, 0, 0, 0},
+                      {rand::internal::low32Bits(seed), rand::internal::high32Bits(seed)},
+                      {0, 0, 0, 0},
+                      0u})
         {
             this->skipSubsequence(subsequence);
             this->skip4(offset / T_Params::counterSize);
