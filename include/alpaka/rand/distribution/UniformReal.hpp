@@ -7,6 +7,7 @@
 #include "alpaka/rand/concepts.hpp"
 #include "alpaka/rand/distribution/interval.hpp"
 #include "alpaka/rand/engine/philox/philox.hpp"
+#include "alpaka/rand/utility.hpp"
 
 namespace alpaka::rand::distribution::internal
 {
@@ -116,111 +117,11 @@ namespace alpaka::rand::distribution::internal
         };
     };
 
-    /** Adapt the bit length of the engine output to match the target type.
-     * This is the default case where the engine result type already matches and thus the engine is simply invoked.
-     */
-    template<typename T_Engine, uint32_t T_byteLengthEngineResult, uint32_t T_byteLengthRealType>
-    struct BitLengthConformityAdapter
-    {
-        static_assert(
-            (T_byteLengthEngineResult == 4u || T_byteLengthRealType == 8u),
-            "Result returned by the randomBitGenerator does not have a length that is accepted by the uniformReal "
-            "distribution!");
-        static_assert(
-            (T_byteLengthEngineResult == 8u || T_byteLengthRealType == 4u),
-            "The requested floating point type does not have a length that is accepted by the uniformReal "
-            "distribution!");
-        static_assert(
-            T_byteLengthEngineResult == T_byteLengthRealType,
-            "By logic this should never fail in case the compiler accepts the specialization of the adapter!");
-
-        constexpr auto operator()(T_Engine& engine)
-        {
-            return engine();
-        }
-    };
-
-    /** Adapts a 32-bit engine output to a 64-bit value. This involves invoking the engine twice. */
-    template<typename T_Engine>
-    struct BitLengthConformityAdapter<T_Engine, 4u, 8u>
-    {
-        constexpr auto operator()(T_Engine& engine)
-        {
-            return static_cast<uint64_t>(engine()) << 32u | static_cast<uint64_t>(engine());
-        }
-    };
-
-    /** Adapt a 64-bit engine output to a 32-bit value. Uses a simple narrowing conversion.*/
-    template<typename T_Engine>
-    struct BitLengthConformityAdapter<T_Engine, 8u, 4u>
-    {
-        constexpr auto operator()(T_Engine& engine)
-        {
-            return static_cast<uint32_t>(engine());
-        }
-    };
-
-    /** Generate a floating-point value in the requested interval.
-     *
-     * Adapts the engine output to the required bit length and converts the integer
-     * to a normalized floating point value in the requested interval */
-    template<concepts::Interval T_Interval, std::floating_point T_Result, typename T_Engine>
-    constexpr auto getNormalizedUniformReal(T_Engine& engine) -> T_Result
-    {
-        using EngineResult = std::remove_cvref_t<decltype(engine())>;
-        // generates an integer the length of the size T_Result
-        auto adaptedBits = BitLengthConformityAdapter<
-            T_Engine,
-            static_cast<uint32_t>(sizeof(EngineResult)),
-            static_cast<uint32_t>(sizeof(T_Result))>{}(engine);
-        // convert randomBits into the required floating-point type, while respecting the requested bounds criteria
-        return IntervalAwareConversion<T_Engine, T_Interval, ALPAKA_TYPEOF(adaptedBits), T_Result>{}(adaptedBits);
-    }
-    template<concepts::UniformVectorEngine T_Engine, uint32_t T_resultSize, uint32_t T_elemSize, uint32_t T_elems>
-    struct vectorDispatchWrapper;
-
-    template<concepts::UniformVectorEngine T_Engine, uint32_t T_elemSize, uint32_t T_elems>
-    struct vectorDispatchWrapper<T_Engine, 4u, T_elemSize, T_elems>
-    {
-        T_Engine& ph;
-        static_assert(T_elems > 0, "RandomEngine did not return any elements!");
-
-        constexpr explicit vectorDispatchWrapper(T_Engine& eng) : ph(eng)
-        {
-        }
-
-        constexpr uint32_t operator()() const
-        {
-            auto res = ph();
-            return static_cast<uint32_t>(res[0]);
-        }
-    };
-
-    /// **Wrapper specialization enabling efficient generation of 64-bit values from vectorized engines without
-    /// requiring two engine calls.**
-    template<concepts::UniformVectorEngine T_Engine, uint32_t T_elems>
-    struct vectorDispatchWrapper<T_Engine, 8u, 4u, T_elems>
-    {
-        T_Engine& ph;
-        using TResult = decltype(ph());
-        static constexpr auto dim = TResult::dim();
-        static_assert(T_elems >= 2, "Engine result dimension must be >= 2, to be usable in UniformReal<double>");
-
-        constexpr explicit vectorDispatchWrapper(T_Engine& eng) : ph(eng)
-        {
-        }
-
-        constexpr uint64_t operator()() const
-        {
-            auto res = ph();
-            return (static_cast<uint64_t>(res[0]) << 32u) | static_cast<uint64_t>(res[1]);
-        }
-    };
-
     template<std::floating_point T_Floating, concepts::Interval T_Interval>
     class UniformRealBase
     {
     public:
+        /// element type of the result: operator() returns Vec<ResultType, dim> for a vector engine
         using ResultType = T_Floating;
 
         using IntervalType = T_Interval;
@@ -249,7 +150,8 @@ namespace alpaka::rand::distribution
      * adhering to the 'UniformRandomEngine' concept, which includes std uniform engines.
      *
      * **Supported result types:** `float`, `double`
-     * **Supported engine result widths:** 32-bit and 64-bit unsigned integers.
+     * **Supported engines:** the values (the lanes of a vector engine) must cover exactly 32 or 64 bits, e.g.
+     * std::mt19937 but not std::minstd_rand. This is checked at compile time for scalar engines.
      *
      * @note This distribution is subject to a small non-uniform bias; see
      *       **UniformReal::operator()** for details.
@@ -282,7 +184,8 @@ namespace alpaka::rand::distribution
          *
          * **Input:** a random engine conforming to the `UniformRandomEngine` concept
          * (currently accepts stdlib uniform engines and alpaka engines included in the alpaka::rand::engine namespace)
-         * **Output:** a floating-point value sampled from the configured distribution.
+         * **Output:** a floating-point value sampled from the configured distribution; for a vector engine
+         * (UniformVectorEngine) one value per engine lane as Vec<T_Result, dim>, see rand::internal::drawBits().
          *
          * @note: This distribution introduces a slight numerical bias due to floating-point
          * rounding effects and the use of a **1 / MAX** integer-to-floating-point conversion methods
@@ -293,7 +196,7 @@ namespace alpaka::rand::distribution
          * (OC,CO,OO) may introduce yet another small non-uniform bias -- @see scaleInterval().
          */
         template<concepts::UniformRandomEngine T_Engine>
-        constexpr auto operator()(T_Engine& engine) const -> T_Result
+        constexpr auto operator()(T_Engine& engine) const -> alpaka::concepts::VectorOrScalar<T_Result> auto
         {
             return engineDispatch(engine);
         }
@@ -307,29 +210,26 @@ namespace alpaka::rand::distribution
         {
             using EngineResult = ALPAKA_TYPEOF(engine());
             checkValueConformity<EngineResult>();
-            T_Result res = internal::getNormalizedUniformReal<T_Interval, T_Result, T_Engine>(engine);
+            // the result type of the engine can be wider than its values (std::mt19937), drawBits() accounts for that
+            rand::internal::BitsFor<T_Result> const bits = rand::internal::drawBits<T_Result>(engine);
+            using Conversion
+                = internal::IntervalAwareConversion<T_Engine, T_Interval, rand::internal::BitsFor<T_Result>, T_Result>;
+            T_Result const res = Conversion{}(bits);
             // @TODO potentially add underflow protection as suggested by https://doi.org/10.1145/3503512
             return scaleInterval(res);
         }
 
-        /** Dispatch for vector engines (uniform bit generators that return a vector (e.g Philox4x32x10Vector) to
-         * enable efficient double precision uniform_real generation (reducing the number of invocations)
+        /** Dispatch for vector engines (e.g. Philox4x32x10Vector): one value per engine lane, see
+         * rand::internal::drawBits().
          */
         template<concepts::UniformVectorEngine T_Engine>
-        constexpr auto engineDispatch(T_Engine& engine) const -> T_Result
+        constexpr auto engineDispatch(T_Engine& engine) const -> alpaka::concepts::Vector<T_Result> auto
         {
-            using EngineResult = ALPAKA_TYPEOF(engine());
-            using ValueType = typename EngineResult::value_type;
-            checkValueConformity<ValueType>();
-            constexpr auto dim = getDim(EngineResult{});
-            auto dispatchWrapper = internal::vectorDispatchWrapper<
-                T_Engine,
-                static_cast<uint32_t>(sizeof(T_Result)),
-                static_cast<uint32_t>(sizeof(ValueType)),
-                dim>(engine);
-            using DispatchWrapper = decltype(dispatchWrapper);
-            T_Result res = internal::getNormalizedUniformReal<T_Interval, T_Result, DispatchWrapper>(dispatchWrapper);
-            return scaleInterval(res);
+            alpaka::concepts::Vector auto const bits = rand::internal::drawBits<T_Result>(engine);
+            using Conversion
+                = internal::IntervalAwareConversion<T_Engine, T_Interval, rand::internal::BitsFor<T_Result>, T_Result>;
+            return Vec<T_Result, ALPAKA_TYPEOF(bits)::dim()>{[&](auto i) constexpr
+                                                             { return scaleInterval(Conversion{}(bits[i.value])); }};
         }
 
         /** For open bounds, the normalized value in (0, 1) may (still) hit the lower or upper bound

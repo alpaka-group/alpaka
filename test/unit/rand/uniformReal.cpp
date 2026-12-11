@@ -12,9 +12,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <limits>
 #include <random>
+#include <tuple>
 
 using namespace alpaka;
 
@@ -35,14 +37,33 @@ struct UniformRealKernel
     {
         rand::distribution::UniformReal distribution(minF, maxF, T_Interval{});
 
-        auto linearGridThreadIndex = alpaka::linearize(acc[layer::thread].count(), acc[layer::thread].idx());
+        // index within the grid, so blocks do not repeat each other's numbers
+        std::integral auto linearGridThreadIndex = alpaka::linearize(
+            acc.getExtentsOf(onAcc::origin::grid, onAcc::unit::threads),
+            acc.getIdxWithin(onAcc::origin::grid, onAcc::unit::threads));
         // checks to prevent overflow are unnecessary in this case
         std::unsigned_integral auto seedTx = seed + linearGridThreadIndex;
         T_Engine engine(seedTx);
-        for(auto w : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents()}))
+        if constexpr(rand::concepts::UniformVectorEngine<T_Engine>)
         {
-            res[w] = distribution(engine);
-        };
+            // one call gives one value per engine lane, written to consecutive elements
+            constexpr uint32_t lanes = ALPAKA_TYPEOF(distribution(engine))::dim();
+            for(alpaka::concepts::Vector auto w :
+                onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents() / lanes}))
+            {
+                alpaka::concepts::Vector auto const values = distribution(engine);
+                for(uint32_t lane = 0u; lane < lanes; ++lane)
+                    res[w * lanes + lane] = values[lane];
+            }
+        }
+        else
+        {
+            for(alpaka::concepts::Vector auto w :
+                onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{res.getExtents()}))
+            {
+                res[w] = distribution(engine);
+            }
+        }
     }
 };
 
@@ -242,4 +263,53 @@ TEMPLATE_LIST_TEST_CASE("UniformReal on std engines", "", TestBackends)
     {
         SKIP("No supported host executor: " << onHost::getName(exec));
     }
+}
+
+namespace
+{
+    /** std::mt19937 returning 32 bit values; its own return type is 64 bit wide on LP64 platforms. */
+    struct Mt32
+    {
+        static constexpr auto min() noexcept -> std::uint32_t
+        {
+            return 0u;
+        }
+
+        static constexpr auto max() noexcept -> std::uint32_t
+        {
+            return std::numeric_limits<std::uint32_t>::max();
+        }
+
+        auto operator()() -> std::uint32_t
+        {
+            return static_cast<std::uint32_t>(engine());
+        }
+
+        std::mt19937 engine;
+    };
+
+    using FpTypes = std::tuple<float, double>;
+} // namespace
+
+TEMPLATE_LIST_TEST_CASE("UniformReal on std::mt19937 uses 32 random bits per call", "[rand]", FpTypes)
+{
+    using Fp = TestType;
+    constexpr std::uint32_t seed = 1234u;
+    constexpr int numValues = 10000;
+    rand::distribution::UniformReal const dist(Fp{0}, Fp{1});
+    std::mt19937 engine(seed);
+    Mt32 reference{std::mt19937(seed)};
+    double sum = 0.0;
+    bool equal = true;
+    for(int i = 0; i < numValues; ++i)
+    {
+        Fp const value = dist(engine);
+        equal = equal && value == dist(reference);
+        sum += static_cast<double>(value);
+    }
+    CHECK(equal);
+    bool const calledEquallyOften = engine == reference.engine;
+    CHECK(calledEquallyOften);
+    // independent of the reference: the mean of uniform values in [0, 1) is 1/2 (standard error 0.003)
+    CHECK(std::abs(sum / numValues - 0.5) < 0.02);
 }
