@@ -14,16 +14,26 @@
 #if ALPAKA_LANG_CUDA || ALPAKA_LANG_HIP
 
 
+#    include <algorithm>
 #    include <cstdint>
 #    include <memory>
 #    include <mutex>
 #    include <sstream>
+#    include <stdexcept>
 #    include <vector>
 
 namespace alpaka::onHost
 {
     namespace unifiedCudaHip
     {
+        template<typename T_ApiInterface, alpaka::concepts::DeviceKind T_DeviceKind>
+        struct Platform;
+
+        /** Tag to select the constructor which adopts a user provided native device handle. */
+        struct LinkDeviceTag
+        {
+        };
+
         template<typename T_Platform>
         struct Device : std::enable_shared_from_this<Device<T_Platform>>
         {
@@ -48,11 +58,30 @@ namespace alpaka::onHost
                 ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::setDevice(idx));
             }
 
+            /** Create a device from a user provided native device handle.
+             *
+             * The native device is not owned by alpaka, therefore it is never reset.
+             */
+            Device(internal::concepts::PlatformHandle auto platform, uint32_t const nativeHandle, LinkDeviceTag)
+                : m_platform(std::move(platform))
+                , m_idx(nativeHandle)
+                , m_properties{internal::getDeviceProperties(*m_platform.get(), m_idx)}
+                , m_manageDevice(false)
+            {
+                ALPAKA_LOG_FUNCTION(onHost::logger::device);
+                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(ApiInterface, ApiInterface::setDevice(m_idx));
+            }
+
             ~Device()
             {
                 ALPAKA_LOG_FUNCTION(onHost::logger::device);
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(ApiInterface, ApiInterface::setDevice(getNativeHandle()));
-                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(ApiInterface, ApiInterface::deviceSynchronize());
+                if(m_syncBeforeDestroy)
+                {
+                    ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(
+                        ApiInterface,
+                        ApiInterface::setDevice(getNativeHandle()));
+                    ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK_NOEXCEPT(ApiInterface, ApiInterface::deviceSynchronize());
+                }
                 /* You should not call ApiInterface::deviceReset() here.
                  * The reason is that we observed issues with HIP. Nevertheless, destroying the device context can have
                  * several side effects:
@@ -100,15 +129,39 @@ namespace alpaka::onHost
             uint32_t m_idx = 0u;
             DeviceProperties m_properties;
             std::vector<std::weak_ptr<unifiedCudaHip::Queue<Device>>> queues;
+            // Queue identity, unique per live wrapper even when an expired weak slot is reused. The uint32_t
+            // counter may wrap after 2^32 queue creations.
+            uint32_t m_queueIdx = 0u;
             std::vector<std::weak_ptr<unifiedCudaHip::Event<Device>>> events;
             std::mutex m_writeGuard;
+            // if true the device is managed by alpaka, else false
+            bool m_manageDevice = true;
+            /* If true the device is synchronized before the last handle is destroyed.
+             * This flag is read only once, in the destructor, and its only writer is disableSyncBeforeDestroy(),
+             * which unlinkDevice() calls before the last alpaka handle is destroyed. Concurrent unlink with
+             * destruction is the caller's responsibility, therefore no lock protects this flag.
+             */
+            bool m_syncBeforeDestroy = true;
 
             std::shared_ptr<Device> getSharedPtr()
             {
                 return this->shared_from_this();
             }
 
+            /** Disable the destructor-time synchronization for a device wrapper that was linked.
+             *
+             * The caller must still hold a reference to the wrapper while calling this method, therefore the write
+             * can not race with the destructor.
+             */
+            void disableSyncBeforeDestroy()
+            {
+                m_syncBeforeDestroy = false;
+            }
+
             friend struct alpaka::internal::GetName;
+
+            template<typename, alpaka::concepts::DeviceKind>
+            friend struct Platform;
 
             std::string getName() const
             {
@@ -122,6 +175,7 @@ namespace alpaka::onHost
                 return m_idx;
             }
 
+            friend struct onHost::internal::MakeDevice;
             friend struct onHost::internal::MakeQueue;
 
             Handle<unifiedCudaHip::Queue<Device>> makeQueue(alpaka::concepts::QueuePolicyList auto const& policies)
@@ -130,14 +184,49 @@ namespace alpaka::onHost
                 auto thisHandle = this->getSharedPtr();
                 std::lock_guard<std::mutex> lk{m_writeGuard};
 
-                auto newQueue
-                    = std::make_shared<unifiedCudaHip::Queue<Device>>(std::move(thisHandle), queues.size(), policies);
+                uint32_t const idx = m_queueIdx++;
+                auto newQueue = std::make_shared<unifiedCudaHip::Queue<Device>>(std::move(thisHandle), idx, policies);
 
-                queues.emplace_back(newQueue);
+                reuseQueueSlot(newQueue);
+                return newQueue;
+            }
+
+            /** Create a queue from a user provided native stream.
+             *
+             * The native stream is not owned by alpaka and will never be destroyed.
+             */
+            Handle<unifiedCudaHip::Queue<Device>> linkQueue(
+                alpaka::concepts::QueuePolicyList auto const& policies,
+                typename ApiInterface::Stream_t stream)
+            {
+                ALPAKA_LOG_FUNCTION(onHost::logger::queue);
+                auto thisHandle = this->getSharedPtr();
+                std::lock_guard<std::mutex> lk{m_writeGuard};
+
+                uint32_t const idx = m_queueIdx++;
+                auto newQueue
+                    = std::make_shared<unifiedCudaHip::Queue<Device>>(std::move(thisHandle), idx, policies, stream);
+
+                reuseQueueSlot(newQueue);
                 return newQueue;
             }
 
             friend struct onHost::internal::MakeEvent;
+
+            /** Store a new queue in the first expired weak slot to keep the queue list from growing without bound.
+             *
+             * The slot index is not used as queue identity anymore, m_queueIdx is unique per live wrapper, so reusing
+             * a slot does not alias two distinct live wrappers.
+             */
+            void reuseQueueSlot(std::shared_ptr<unifiedCudaHip::Queue<Device>> const& queue)
+            {
+                auto slot
+                    = std::find_if(queues.begin(), queues.end(), [](auto const& queued) { return queued.expired(); });
+                if(slot != queues.end())
+                    *slot = queue;
+                else
+                    queues.emplace_back(queue);
+            }
 
             Handle<unifiedCudaHip::Event<Device>> makeEvent(alpaka::concepts::EventPolicyList auto const& policies)
             {
@@ -198,6 +287,50 @@ namespace alpaka::onHost
 {
     namespace internal
     {
+        template<typename T_Platform>
+        struct MakeQueue::Unlink<unifiedCudaHip::Device<T_Platform>>
+        {
+            void operator()(
+                unifiedCudaHip::Device<T_Platform>& device,
+                typename T_Platform::ApiInterface::Stream_t stream) const
+            {
+                std::shared_ptr<unifiedCudaHip::Queue<unifiedCudaHip::Device<T_Platform>>> queue;
+                {
+                    std::lock_guard<std::mutex> lk{device.m_writeGuard};
+
+                    // Prefer a linked wrapper when a managed wrapper shares the same native handle.
+                    // Lock each slot exactly once so a wrapper cannot expire between the search and its use.
+                    bool managedMatch = false;
+                    for(auto& slot : device.queues)
+                    {
+                        auto wrapper = slot.lock();
+                        if(!wrapper || wrapper->getNativeHandle() != stream)
+                            continue;
+                        if(wrapper->isLinked())
+                        {
+                            queue = wrapper;
+                            /* Reset the weak slot in place. The slot is reused by the next queue while the
+                             * m_queueIdx keeps Queue::operator== free of aliasing while the wrapper is alive.
+                             */
+                            slot.reset();
+                            break;
+                        }
+                        managedMatch = true;
+                    }
+                    if(!queue)
+                    {
+                        if(managedMatch)
+                            throw std::runtime_error(
+                                std::string("An alpaka managed queue cannot be unlinked from a native handle."));
+                        throw std::runtime_error(
+                            std::string("The queue handle is not linked or was already unlinked."));
+                    }
+                }
+                // Release the device lock before touching the queue wrapper to avoid nesting device and queue mutexes.
+                queue->disableSyncBeforeDestroy();
+            }
+        };
+
         template<typename T_Type, typename T_Platform, alpaka::concepts::Vector T_Extents>
         struct Alloc::Op<T_Type, unifiedCudaHip::Device<T_Platform>, T_Extents>
         {

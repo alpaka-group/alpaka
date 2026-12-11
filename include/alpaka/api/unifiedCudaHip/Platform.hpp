@@ -109,12 +109,87 @@ namespace alpaka::onHost
                 return newDevice;
             }
 
+            /** Create a device from a user provided native device handle.
+             *
+             * The native handle is not owned by alpaka and will never be destroyed.
+             */
+            Handle<unifiedCudaHip::Device<Platform>> linkDevice(uint32_t const& nativeHandle)
+            {
+                ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
+                uint32_t const numDevices = getDeviceCount();
+                if(nativeHandle >= numDevices)
+                {
+                    std::stringstream ssErr;
+                    ssErr << "Unable to return device handle for GPU (" << T_DeviceKind{}.getName()
+                          << ") device with index " << nativeHandle << " because there are only " << numDevices
+                          << " devices!";
+                    throw std::runtime_error(ssErr.str());
+                }
+                std::lock_guard<std::mutex> lk{deviceGuard};
+
+                if(auto sharedPtr = devices[nativeHandle].lock())
+                {
+                    if(sharedPtr->m_manageDevice)
+                    {
+                        std::stringstream ssErr;
+                        ssErr << "Device with index " << nativeHandle << " is managed by alpaka and cannot be linked.";
+                        throw std::runtime_error(ssErr.str());
+                    }
+                    return sharedPtr;
+                }
+                auto thisHandle = getSharedPtr();
+                auto newDevice = std::make_shared<unifiedCudaHip::Device<Platform>>(
+                    std::move(thisHandle),
+                    nativeHandle,
+                    unifiedCudaHip::LinkDeviceTag{});
+                devices[nativeHandle] = newDevice;
+                return newDevice;
+            }
+
             friend struct internal::GetDeviceProperties;
         };
     } // namespace unifiedCudaHip
 
     namespace internal
     {
+        template<typename T_ApiInterface, alpaka::concepts::DeviceKind T_DeviceKind>
+        struct MakeDevice::Unlink<unifiedCudaHip::Platform<T_ApiInterface, T_DeviceKind>>
+        {
+            void operator()(unifiedCudaHip::Platform<T_ApiInterface, T_DeviceKind>& platform, uint32_t nativeHandle)
+                const
+            {
+                ALPAKA_LOG_FUNCTION(alpaka::onHost::logger::device);
+
+                // Size the internal device vector and validate the handle before taking the device guard.
+                // getDeviceCount() may take the device guard itself, so it must run outside of it.
+                uint32_t const numDevices = platform.getDeviceCount();
+                if(nativeHandle >= numDevices)
+                    throw std::runtime_error(
+                        std::string("Try to unlink unknown device with id '") + std::to_string(nativeHandle) + "'");
+
+                std::shared_ptr<unifiedCudaHip::Device<unifiedCudaHip::Platform<T_ApiInterface, T_DeviceKind>>>
+                    sharedPtr;
+                {
+                    std::lock_guard<std::mutex> lk{platform.deviceGuard};
+
+                    sharedPtr = platform.devices[nativeHandle].lock();
+                    if(!sharedPtr)
+                        throw std::runtime_error(
+                            std::string("Try to unlink device with id '") + std::to_string(nativeHandle)
+                            + "' which is not linked or was already unlinked.");
+                    if(sharedPtr->m_manageDevice)
+                        throw std::runtime_error(
+                            std::string("An alpaka managed device with id '") + std::to_string(nativeHandle)
+                            + "' cannot be unlinked.");
+
+                    platform.devices[nativeHandle].reset();
+                }
+                // Disable the destructor-time synchronization after releasing the platform lock and while still
+                // holding a reference to the device wrapper.
+                sharedPtr->disableSyncBeforeDestroy();
+            }
+        };
+
         template<typename T_ApiInterface, alpaka::concepts::DeviceKind T_DeviceKind>
         struct GetDeviceProperties::Op<unifiedCudaHip::Platform<T_ApiInterface, T_DeviceKind>>
         {

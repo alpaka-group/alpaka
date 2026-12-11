@@ -67,6 +67,42 @@ namespace alpaka::onHost
             return Device{internal::MakeDevice::Op<ALPAKA_TYPEOF(*m_platform.get())>{}(*m_platform.get(), idx)};
         }
 
+        /** Create a device from a user provided native handle.
+         *
+         * The native handle is owned by the user, alpaka will never destroy it. By default alpaka synchronizes the
+         * native device before the last alpaka handle is destroyed. Call unlinkDevice() to disable that
+         * synchronization when the caller takes the native handle back.
+         *
+         * @param nativeHandle api native device handle
+         * @return @see onHost::Device
+         */
+        auto linkDevice(auto&& nativeHandle) requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            return Device{internal::MakeDevice::Link<ALPAKA_TYPEOF(*m_platform.get())>{}(
+                *m_platform.get(),
+                ALPAKA_FORWARD(nativeHandle))};
+        }
+
+        /** Remove a device which was previously linked from a native handle.
+         *
+         * Unlinking throws std::runtime_error for an alpaka managed device, a device which was never linked from a
+         * native handle, and a device which was already unlinked. The device is not destructed, only alpaka's internal
+         * bookkeeping is updated. All alpaka handles stay valid, the caller is responsible that the native handle
+         * stays valid until all alpaka operations are fully processed.
+         *
+         * Unlinking disables device-level synchronization for this device wrapper only. It does not disable the
+         * synchronization of queues created from the device, which is controlled separately by unlinkQueue(). Destroy
+         * all alpaka events, queues and buffers before the native device handle is released.
+         *
+         * @param nativeHandle api native device handle
+         */
+        void unlinkDevice(auto&& nativeHandle) requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            internal::MakeDevice::Unlink<ALPAKA_TYPEOF(*m_platform.get())>{}(
+                *m_platform.get(),
+                ALPAKA_FORWARD(nativeHandle));
+        }
+
     private:
         ALPAKA_TYPEOF(internal::makePlatform(T_Api{}, T_DeviceKind{})) m_platform;
         DeviceSpec<T_Api, T_DeviceKind> m_deviceSpec;
