@@ -75,7 +75,7 @@ namespace alpaka::onHost
                     auto blockIdx = threadSpec.getNumBlocks();
                     constexpr uint32_t simdWidth
                         = alpaka::getArchSimdWidth<uint8_t>(api::host, ALPAKA_TYPEOF(dict[object::deviceKind]){});
-                    auto blockSharedMem = onAcc::cpu::SingleThreadStaticShared<simdWidth>{};
+                    onAcc::cpu::SingleThreadStaticShared<simdWidth> blockSharedMem;
 
                     // dynamic shared mem
                     uint32_t blockDynSharedMemBytes = onHost::getDynSharedMemBytes(threadSpec, kernelBundle);

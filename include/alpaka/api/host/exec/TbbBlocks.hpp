@@ -65,7 +65,7 @@ namespace alpaka::onHost
                         {
                             auto const blockIdx = mapToND(blockCount, i);
 
-                            auto blockSharedMem = onAcc::cpu::SingleThreadStaticShared<simdWidth>{};
+                            onAcc::cpu::SingleThreadStaticShared<simdWidth> blockSharedMem;
                             // Compose the accelerator dictionary entries consumed by the kernel.
                             auto const blockLayerEntry
                                 = DictEntry{layer::block, onAcc::cpu::GenericLayer{std::cref(blockIdx), blockCount}};
