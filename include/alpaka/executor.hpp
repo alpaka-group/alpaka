@@ -26,32 +26,35 @@ namespace alpaka::exec
      * - the second way to disable an executor is to define the preprocessor define ALPAKA_DISABLE_EXEC_<ExecutorName>,
      * if not the executor is enabled
      */
+    // Use make_tuple here to avoid single-element tuple CTAD, which nvcc's front end resolves
+    // ambiguously with libstdc++ 15 headers where tuple(const Elements&...) is a template.
+    // See https://github.com/alpaka-group/alpaka/issues/2779.
     constexpr auto enabledExecutors = std::tuple_cat(
         // empty tuple to avoid issues with the first comma
         std::tuple<>{}
 #ifndef ALPAKA_DISABLE_EXEC_CpuOmpBlocks
         ,
-        std::tuple{exec::cpuOmpBlocks}
+        std::make_tuple(exec::cpuOmpBlocks)
 #endif
 #ifndef ALPAKA_DISABLE_EXEC_CpuTbbBlocks
-        ,
-        std::tuple{exec::cpuTbbBlocks}
+            ,
+        std::make_tuple(exec::cpuTbbBlocks)
 #endif
 #ifndef ALPAKA_DISABLE_EXEC_CpuSerial
-        ,
-        std::tuple{exec::cpuSerial}
+            ,
+        std::make_tuple(exec::cpuSerial)
 #endif
 #ifndef ALPAKA_DISABLE_EXEC_GpuCuda
-        ,
-        std::tuple{exec::gpuCuda}
+            ,
+        std::make_tuple(exec::gpuCuda)
 #endif
 #ifndef ALPAKA_DISABLE_EXEC_GpuHip
-        ,
-        std::tuple{exec::gpuHip}
+            ,
+        std::make_tuple(exec::gpuHip)
 #endif
 #ifndef ALPAKA_DISABLE_EXEC_OneApi
-        ,
-        std::tuple{exec::oneApi}
+            ,
+        std::make_tuple(exec::oneApi)
 #endif
     );
 } // namespace alpaka::exec
