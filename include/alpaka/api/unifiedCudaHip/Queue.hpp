@@ -773,10 +773,16 @@ namespace alpaka::onHost
                     ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(destPitchesOriginal)::dim()
                     && ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(srcPitchesOriginal)::dim());
 
-                // cudaMemcpy3D z-stride is pitch*ysize; fall back to 2D copies if pz % py != 0.
-                bool const canUse3D = srcPitchesOriginal.z() % srcPitchesOriginal.y() == 0u
-                                      && destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
-                if(!canUse3D)
+                /* CUDA/HIP derive the z-slice stride of a 3D copy from `pitch * ysize`.
+                 * `ysize = zPitch / yPitch` is only exact when the z pitch is a multiple of the
+                 * row pitch; pitches are independent byte strides, so a non-divisible slice pitch
+                 * is a legal view. The pitches below are already the effective 3D pitches after
+                 * higher dimensions have been folded into z, so this check covers 3D and N-D.
+                 * Fall back to one 2D copy per z slice if the 3D pointer cannot represent them.
+                 */
+                bool const slicePitchRepresentable = srcPitchesOriginal.z() % srcPitchesOriginal.y() == 0u
+                                                     && destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
+                if(!slicePitchRepresentable)
                 {
                     auto const nativeQueue = internal::getNativeHandle(queue);
                     meta::ndLoopIncIdx(
@@ -1064,9 +1070,12 @@ namespace alpaka::onHost
                 static_assert(ALPAKA_TYPEOF(repetitions)::dim() == ALPAKA_TYPEOF(destPitchJump)::dim());
                 static_assert(ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(destPitchesOriginal)::dim());
 
-                // cudaMemset3D z-stride is pitch*ysize; fall back to 2D memsets if pz % py != 0.
-                bool const canUse3D = destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
-                if(!canUse3D)
+                /* CUDA/HIP derive the z-slice stride of a 3D memset from `pitch * ysize`, see
+                 * memcopy3D(). The check uses the effective 3D pitches, so it also covers higher
+                 * dimensions that have been folded into z. Fall back to one 2D memset per z slice.
+                 */
+                bool const slicePitchRepresentable = destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
+                if(!slicePitchRepresentable)
                 {
                     auto const nativeQueue = internal::getNativeHandle(queue);
                     meta::ndLoopIncIdx(
