@@ -14,6 +14,7 @@ The unique engine state can then be used to generate as many random samples as n
 *alpaka* supports the following distributions:
 
 - ``UniformReal<float or double>`` for samples in a bounded floating-point interval where all values can occur with equal probability.
+- ``UniformInt<integral type>`` for integers in a closed interval ``[min, max]`` where all values occur with equal probability.
 - ``NormalReal<float or double>`` for Gaussian-distributed samples with a chosen mean and standard deviation.
 
 Uniform Random Numbers
@@ -38,8 +39,33 @@ Launching the Kernel:
     :dedent:
 
 
+With the vector engine ``rand::engine::Philox4x32x10Vector`` a distribution returns one value per engine lane, e.g. ``Vec<float, 4>``.
+Lane ``i`` of vector ``n`` corresponds to number ``4 n + i`` of ``Philox4x32x10`` with the same seed.
+
+  .. literalinclude:: ../../snippets/example/170_random.cpp
+    :language: cpp
+    :start-after: BEGIN-TUTORIAL-randomVectorKernel
+    :end-before: END-TUTORIAL-randomVectorKernel
+    :dedent:
+
 Uniform distributions are mostly used for probabilities, random offsets, randomized initialization, and rejection sampling.
 Normal distributions are used for noise models, perturbations around a mean value, and many Monte Carlo methods.
+
+Uniform Random Integers
+```````````````````````
+
+``UniformInt`` draws integers from the closed interval ``[min, max]``, like ``std::uniform_int_distribution``: both bounds can occur and there are no interval tags.
+Signed and unsigned types from 8 to 64 bit are supported; the default interval is ``[0, std::numeric_limits<T>::max()]``.
+The distribution is free of modulo bias (Lemire's nearly divisionless method) and is stateless, so one object can be shared between threads.
+Currently only scalar engines such as ``rand::engine::Philox4x32x10`` are supported, vector engines such as ``Philox4x32x10Vector`` are not.
+
+  .. literalinclude:: ../../snippets/example/170_random.cpp
+    :language: cpp
+    :start-after: BEGIN-TUTORIAL-randomIntKernel
+    :end-before: END-TUTORIAL-randomIntKernel
+    :dedent:
+
+The kernel is launched like the uniform example above.
 
 Normal Distribution
 ```````````````````

@@ -85,8 +85,8 @@ namespace alpaka::rand::engine::internal
             std::uint64_t const low = (static_cast<std::uint64_t>(counter[1]) << 32u) | counter[0];
             std::uint64_t const sum = low + offset;
             std::uint32_t const previousWord2 = counter[2];
-            counter[0] = low32Bits(sum);
-            counter[1] = high32Bits(sum);
+            counter[0] = rand::internal::low32Bits(sum);
+            counter[1] = rand::internal::high32Bits(sum);
             counter[2] += sum < low ? 1u : 0u;
             counter[3] += counter[2] < previousWord2 ? 1u : 0u;
         }
@@ -101,8 +101,8 @@ namespace alpaka::rand::engine::internal
         {
             Counter& counter = this->state.counter;
             Counter temp = counter;
-            counter[2] += low32Bits(subsequence);
-            counter[3] += high32Bits(subsequence) + (counter[2] < temp[2] ? 1 : 0);
+            counter[2] += rand::internal::low32Bits(subsequence);
+            counter[3] += rand::internal::high32Bits(subsequence) + (counter[2] < temp[2] ? 1 : 0);
         }
     };
 } // namespace alpaka::rand::engine::internal
