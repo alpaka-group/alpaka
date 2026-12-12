@@ -96,39 +96,42 @@ namespace alpaka::onHost
      * - the second way to disable a device specifications is to define the preprocessor define
      * ALPAKA_DISABLE_<ApiType>_<DeviceKindType>, else the device specification is enabled
      */
+    // Use make_tuple here to avoid single-element tuple CTAD, which nvcc's front end resolves
+    // ambiguously with libstdc++ 15 headers where tuple(const Elements&...) is a template.
+    // See https://github.com/alpaka-group/alpaka/issues/2779.
     constexpr auto enabledDeviceSpecs = std::tuple_cat(
         std::tuple<>{}
 #if !defined(ALPAKA_DISABLE_Host_Cpu)
         ,
-        std::tuple{DeviceSpec{api::host, deviceKind::cpu}}
+        std::make_tuple(DeviceSpec{api::host, deviceKind::cpu})
 #endif
 #if !defined(ALPAKA_DISABLE_Host_NumaCpu) && ALPAKA_HAS_HWLOC
-        ,
-        std::tuple{DeviceSpec{api::host, deviceKind::numaCpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::host, deviceKind::numaCpu})
 #endif
 #if !defined(ALPAKA_DISABLE_OneApi_IntelGpu) && ALPAKA_LANG_ONEAPI
-        ,
-        std::tuple{DeviceSpec{api::oneApi, deviceKind::intelGpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::oneApi, deviceKind::intelGpu})
 #endif
 #if !defined(ALPAKA_DISABLE_OneApi_NvidiaGpu) && ALPAKA_LANG_ONEAPI
-        ,
-        std::tuple{DeviceSpec{api::oneApi, deviceKind::nvidiaGpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::oneApi, deviceKind::nvidiaGpu})
 #endif
 #if !defined(ALPAKA_DISABLE_OneApi_AmdGpu) && ALPAKA_LANG_ONEAPI
-        ,
-        std::tuple{DeviceSpec{api::oneApi, deviceKind::amdGpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::oneApi, deviceKind::amdGpu})
 #endif
 #if !defined(ALPAKA_DISABLE_OneApi_Cpu) && ALPAKA_LANG_ONEAPI
-        ,
-        std::tuple{DeviceSpec{api::oneApi, deviceKind::cpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::oneApi, deviceKind::cpu})
 #endif
 #if !defined(ALPAKA_DISABLE_Cuda_NvidiaGpu) && ALPAKA_LANG_CUDA
-        ,
-        std::tuple{DeviceSpec{api::cuda, deviceKind::nvidiaGpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::cuda, deviceKind::nvidiaGpu})
 #endif
 #if !defined(ALPAKA_DISABLE_Hip_AmdGpu) && ALPAKA_LANG_HIP
-        ,
-        std::tuple{DeviceSpec{api::hip, deviceKind::amdGpu}}
+            ,
+        std::make_tuple(DeviceSpec{api::hip, deviceKind::amdGpu})
 #endif
     );
 
