@@ -98,7 +98,7 @@ namespace alpaka::onHost
      */
     // Use make_tuple here to avoid single-element tuple CTAD, which nvcc's front end resolves
     // ambiguously with libstdc++ 15 headers where tuple(const Elements&...) is a template.
-    // See alpaka-group/alpaka#2779.
+    // See https://github.com/alpaka-group/alpaka/issues/2779.
     constexpr auto enabledDeviceSpecs = std::tuple_cat(
         std::tuple<>{}
 #if !defined(ALPAKA_DISABLE_Host_Cpu)

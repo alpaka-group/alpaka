@@ -28,7 +28,7 @@ namespace alpaka::exec
      */
     // Use make_tuple here to avoid single-element tuple CTAD, which nvcc's front end resolves
     // ambiguously with libstdc++ 15 headers where tuple(const Elements&...) is a template.
-    // See alpaka-group/alpaka#2779.
+    // See https://github.com/alpaka-group/alpaka/issues/2779.
     constexpr auto enabledExecutors = std::tuple_cat(
         // empty tuple to avoid issues with the first comma
         std::tuple<>{}
