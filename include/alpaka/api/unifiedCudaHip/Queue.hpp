@@ -773,6 +773,37 @@ namespace alpaka::onHost
                     ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(destPitchesOriginal)::dim()
                     && ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(srcPitchesOriginal)::dim());
 
+                // cudaMemcpy3D z-stride is pitch*ysize; fall back to 2D copies if pz % py != 0.
+                bool const canUse3D = srcPitchesOriginal.z() % srcPitchesOriginal.y() == 0u
+                                      && destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
+                if(!canUse3D)
+                {
+                    auto const nativeQueue = internal::getNativeHandle(queue);
+                    meta::ndLoopIncIdx(
+                        repetitions,
+                        [&](auto const& idx)
+                        {
+                            auto const srcOffset = (idx * srcPitchJump).sum();
+                            auto const dstOffset = (idx * destPitchJump).sum();
+                            for(size_t z = 0u; z < extentMd.z(); ++z)
+                            {
+                                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
+                                    T_ApiInterface,
+                                    T_ApiInterface::memcpy2DAsync(
+                                        reinterpret_cast<uint8_t*>(destPtr) + dstOffset + z * destPitchesOriginal.z(),
+                                        destPitchesOriginal.y(),
+                                        reinterpret_cast<uint8_t const*>(srcPtr) + srcOffset
+                                            + z * srcPitchesOriginal.z(),
+                                        srcPitchesOriginal.y(),
+                                        extentMd.x() * sizeof(T_ValueType),
+                                        extentMd.y(),
+                                        copyKind,
+                                        nativeQueue));
+                            }
+                        });
+                    return;
+                }
+
                 ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
                     T_ApiInterface,
                     T_ApiInterface::setDevice(onHost::getNativeHandle(queue.m_device)));
@@ -1032,6 +1063,32 @@ namespace alpaka::onHost
             {
                 static_assert(ALPAKA_TYPEOF(repetitions)::dim() == ALPAKA_TYPEOF(destPitchJump)::dim());
                 static_assert(ALPAKA_TYPEOF(extentMd)::dim() == ALPAKA_TYPEOF(destPitchesOriginal)::dim());
+
+                // cudaMemset3D z-stride is pitch*ysize; fall back to 2D memsets if pz % py != 0.
+                bool const canUse3D = destPitchesOriginal.z() % destPitchesOriginal.y() == 0u;
+                if(!canUse3D)
+                {
+                    auto const nativeQueue = internal::getNativeHandle(queue);
+                    meta::ndLoopIncIdx(
+                        repetitions,
+                        [&](auto const& idx)
+                        {
+                            auto const dstOffset = (idx * destPitchJump).sum();
+                            for(size_t z = 0u; z < extentMd.z(); ++z)
+                            {
+                                ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
+                                    T_ApiInterface,
+                                    T_ApiInterface::memset2DAsync(
+                                        reinterpret_cast<uint8_t*>(destPtr) + dstOffset + z * destPitchesOriginal.z(),
+                                        destPitchesOriginal.y(),
+                                        static_cast<int>(byteValue),
+                                        extentMd.x() * sizeof(T_ValueType),
+                                        extentMd.y(),
+                                        nativeQueue));
+                            }
+                        });
+                    return;
+                }
 
                 ALPAKA_UNIFORM_CUDA_HIP_RT_CHECK(
                     T_ApiInterface,
