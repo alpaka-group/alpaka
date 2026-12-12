@@ -46,7 +46,7 @@ namespace alpaka::onHost
                 auto blockIdx = m_threadBlocking.getNumBlocks();
                 constexpr uint32_t simdWidth
                     = alpaka::getArchSimdWidth<uint8_t>(api::host, ALPAKA_TYPEOF(dict[object::deviceKind]){});
-                auto blockSharedMem = onAcc::cpu::SingleThreadStaticShared<simdWidth>{};
+                onAcc::cpu::SingleThreadStaticShared<simdWidth> blockSharedMem;
 
                 auto const blockLayerEntry = DictEntry{
                     layer::block,
