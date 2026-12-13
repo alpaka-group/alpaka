@@ -19,6 +19,29 @@ namespace alpaka::math
 {
     namespace internal
     {
+        namespace detail
+        {
+            //! Divide (a + ib) by (c + id) and write the result to the output parameters.
+            //!
+            //! The divisor is scaled by 1 / (|c| + |d|) before the squared magnitude is formed, so the intermediate
+            //! values do not overflow or underflow when |c| or |d| is close to the limits of T.
+            //! The naive formula (ac + bd) / (c^2 + d^2) returns NaN or 0 already for |c|, |d| > sqrt(max(T)).
+            template<typename T>
+            constexpr void complexDivide(T const& a, T const& b, T const& c, T const& d, T& real, T& imag)
+            {
+                T const absC = c < T{0} ? -c : c;
+                T const absD = d < T{0} ? -d : d;
+                T const scale = T{1} / (absC + absD);
+                T const as = a * scale;
+                T const bs = b * scale;
+                T const cs = c * scale;
+                T const ds = d * scale;
+                T const invNorm = T{1} / (cs * cs + ds * ds);
+                real = (as * cs + bs * ds) * invNorm;
+                imag = (bs * cs - as * ds) * invNorm;
+            }
+        } // namespace detail
+
         //! Implementation of a complex number usable on host and device.
         //!
         //! It follows the layout of std::complex and so array-oriented access.
@@ -164,10 +187,18 @@ namespace alpaka::math
             template<typename U>
             constexpr Complex& operator/=(Complex<U> const& other)
             {
-                return *this *= Complex{
-                           static_cast<T>(other.real() / (other.real() * other.real() + other.imag() * other.imag())),
-                           static_cast<T>(
-                               -other.imag() / (other.real() * other.real() + other.imag() * other.imag()))};
+                T newReal{};
+                T newImag{};
+                detail::complexDivide(
+                    m_real,
+                    m_imag,
+                    static_cast<T>(other.real()),
+                    static_cast<T>(other.imag()),
+                    newReal,
+                    newImag);
+                m_real = newReal;
+                m_imag = newImag;
+                return *this;
             }
 
         private:
@@ -265,11 +296,10 @@ namespace alpaka::math
         template<typename T>
         constexpr Complex<T> operator/(Complex<T> const& lhs, Complex<T> const& rhs)
         {
-            return Complex<T>{
-                (lhs.real() * rhs.real() + lhs.imag() * rhs.imag())
-                    / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag()),
-                (lhs.imag() * rhs.real() - lhs.real() * rhs.imag())
-                    / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag())};
+            T real{};
+            T imag{};
+            detail::complexDivide(lhs.real(), lhs.imag(), rhs.real(), rhs.imag(), real, imag);
+            return Complex<T>{real, imag};
         }
 
         //! Division of complex and a real number
@@ -283,9 +313,10 @@ namespace alpaka::math
         template<typename T>
         constexpr Complex<T> operator/(T const& lhs, Complex<T> const& rhs)
         {
-            return Complex<T>{
-                lhs * rhs.real() / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag()),
-                -lhs * rhs.imag() / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag())};
+            T real{};
+            T imag{};
+            detail::complexDivide(lhs, T{0}, rhs.real(), rhs.imag(), real, imag);
+            return Complex<T>{real, imag};
         }
 
         //! Equality of two complex numbers
