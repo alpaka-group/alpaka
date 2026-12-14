@@ -198,3 +198,35 @@ TEST_CASE("mathDivisionPartialUnderflowComplexFloat", "[math] [operator]")
     INFO("(b, -2u) / (u, c) = " << quotientSwapped);
     CHECK(isExpected(quotientSwapped, float{-1.5}));
 }
+
+TEST_CASE("mathDivisionExactSubnormalProductComplexFloat", "[math] [operator]")
+{
+    // b * r is subnormal but exact and a + b * r cancels exactly to denorm_min, the real part of the quotient is
+    // denorm_min / c. Both branches of Smith's algorithm (|d| <= |c| and |d| > |c|).
+    using Complex = alpaka::math::Complex<float>;
+    auto const u = std::numeric_limits<float>::denorm_min();
+    auto const a = -0x1.8p-128f + u;
+    auto const b = 0x1.8p-80f;
+    auto const c = 0x1.8p-79f;
+    auto const d = 0x1.8p-127f;
+    auto const expectedReal = 0x1.555556p-71f;
+    auto const expectedImag = 0x1p-1f;
+    auto const isExpected = [&](Complex const& value, float imag)
+    {
+        return alpaka::math::floatEqualExactNoWarning(value.real(), expectedReal)
+               && alpaka::math::floatEqualExactNoWarning(value.imag(), imag);
+    };
+
+    Complex const quotient = Complex{a, b} / Complex{c, d};
+    INFO("(a, b) / (c, d) = " << quotient);
+    CHECK(isExpected(quotient, expectedImag));
+
+    Complex quotientAssign = Complex{a, b};
+    quotientAssign /= Complex{c, d};
+    INFO("(a, b) /= (c, d) -> " << quotientAssign);
+    CHECK(isExpected(quotientAssign, expectedImag));
+
+    Complex const quotientSwapped = Complex{b, a} / Complex{d, c};
+    INFO("(b, a) / (d, c) = " << quotientSwapped);
+    CHECK(isExpected(quotientSwapped, -expectedImag));
+}

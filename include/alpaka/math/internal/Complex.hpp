@@ -24,16 +24,15 @@ namespace alpaka::math
         {
             //! Real part of (a + ib) / (c + id) in Smith's algorithm, for |d| <= |c|, r = d / c and den = c + d * r.
             //!
-            //! When b * r is subnormal or zero, it has lost precision and a + b * r can cancel to a wrong value, so
-            //! b / den is formed first and the contributions are added after the division.
+            //! When b * r underflows to zero, b / den is formed first so that a representable contribution is not
+            //! lost.
             template<typename T>
             constexpr T complexDivideReal(T const& a, T const& b, T const& c, T const& d, T const& r, T const& den)
             {
                 if(r != T{0})
                 {
                     T const br = b * r;
-                    T const absBr = br < T{0} ? -br : br;
-                    if(absBr >= std::numeric_limits<T>::min())
+                    if(br != T{0})
                         return (a + br) / den;
                     return a / den + (b / den) * r;
                 }
@@ -58,8 +57,8 @@ namespace alpaka::math
                 T const absB = b < T{0} ? -b : b;
                 T const absC = c < T{0} ? -c : c;
                 T const absD = d < T{0} ? -d : d;
-                T const maxAB = absA > absB ? absA : absB;
-                T const maxCD = absC > absD ? absC : absD;
+                T maxAB = absA > absB ? absA : absB;
+                T maxCD = absC > absD ? absC : absD;
 
                 // all factors are powers of two, so the scaling is exact
                 T scale = T{1};
@@ -67,25 +66,39 @@ namespace alpaka::math
                 {
                     a *= T{0.5};
                     b *= T{0.5};
+                    maxAB *= T{0.5};
                     scale *= T{2};
                 }
                 if(maxCD >= overflowLimit)
                 {
                     c *= T{0.5};
                     d *= T{0.5};
+                    maxCD *= T{0.5};
                     scale *= T{0.5};
                 }
                 if(maxAB <= underflowLimit)
                 {
                     a *= up;
                     b *= up;
+                    maxAB *= up;
                     scale /= up;
                 }
                 if(maxCD <= underflowLimit)
                 {
                     c *= up;
                     d *= up;
+                    maxCD *= up;
                     scale *= up;
+                }
+                // A small divisor amplifies the rounding error of subnormal intermediate products. Scaling all four
+                // operands by the same factor does not change the quotient and moves these products into the normal
+                // range.
+                if(maxCD < T{1} && maxAB < overflowLimit / up)
+                {
+                    a *= up;
+                    b *= up;
+                    c *= up;
+                    d *= up;
                 }
 
                 if(absD <= absC)
