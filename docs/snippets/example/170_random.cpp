@@ -22,13 +22,13 @@ struct UniformRandomKernel
     ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto out, uint32_t seed)
         const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
         auto distribution = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co};
 
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents()}))
         {
+            // the base seed is the key and the element index selects the subsequence, so the numbers of an
+            // element do not depend on the number of threads or on the accelerator
+            rand::engine::Philox4x32x10 engine(seed, idx);
             out[idx] = distribution(engine);
         }
     }
@@ -47,12 +47,11 @@ struct IntervalExamplesKernel
         concepts::IMdSpan auto ooValues,
         uint32_t seed) const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
-
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{coValues.getExtents()}))
         {
+            // the base seed is the key and the element index selects the subsequence, so the numbers of an
+            // element do not depend on the number of threads or on the accelerator
+            rand::engine::Philox4x32x10 engine(seed, idx);
             // 0 <= val <  1
             coValues[idx] = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co}(engine);
             // 0 <  val <= 1
@@ -77,12 +76,11 @@ struct NormalNoiseKernel
         float mean,
         float stdDev) const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
-
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents()}))
         {
+            // the base seed is the key and the element index selects the subsequence, so the numbers of an
+            // element do not depend on the number of threads or on the accelerator
+            rand::engine::Philox4x32x10 engine(seed, idx);
             rand::distribution::NormalReal<float> normal(mean, stdDev);
             out[idx] = normal(engine);
         }
@@ -211,13 +209,13 @@ struct MonteCarloPiKernel
     ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto hits, uint32_t seed)
         const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
         auto uniform = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co};
 
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{hits.getExtents()}))
         {
+            // the base seed is the key and the element index selects the subsequence, so the numbers of an
+            // element do not depend on the number of threads or on the accelerator
+            rand::engine::Philox4x32x10 engine(seed, idx);
             auto x = uniform(engine);
             auto y = uniform(engine);
             hits[idx] = (x * x + y * y <= 1.0f) ? 1u : 0u;
