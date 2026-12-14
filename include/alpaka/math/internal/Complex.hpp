@@ -53,6 +53,21 @@ namespace alpaka::math
                 constexpr T underflowLimit = std::numeric_limits<T>::min() * T{2} / eps;
                 constexpr T up = T{2} / (eps * eps);
 
+                // For a real or imaginary divisor the components can be divided directly. The prescaling below could
+                // flush a subnormal numerator component that is exact here.
+                if(d == T{0})
+                {
+                    real = a / c;
+                    imag = b / c;
+                    return;
+                }
+                if(c == T{0})
+                {
+                    real = b / d;
+                    imag = -a / d;
+                    return;
+                }
+
                 T const absA = a < T{0} ? -a : a;
                 T const absB = b < T{0} ? -b : b;
                 T const absC = c < T{0} ? -c : c;

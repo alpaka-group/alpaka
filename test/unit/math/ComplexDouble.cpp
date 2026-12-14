@@ -219,3 +219,29 @@ TEST_CASE("mathDivisionExactSubnormalProductComplexDouble", "[math] [operator]")
     INFO("(b, a) / (d, c) = " << quotientSwapped);
     CHECK(isExpected(quotientSwapped, -expectedImag));
 }
+
+TEST_CASE("mathDivisionAxisAlignedComplexDouble", "[math] [operator]")
+{
+    // The numerator is halved to avoid overflow, which must not flush its subnormal component.
+    using Complex = alpaka::math::Complex<double>;
+    auto const u = std::numeric_limits<double>::denorm_min();
+    auto const big = 0x1p1023;
+    auto const isEqual = [](Complex const& value, double real, double imag)
+    {
+        return alpaka::math::floatEqualExactNoWarning(value.real(), real)
+               && alpaka::math::floatEqualExactNoWarning(value.imag(), imag);
+    };
+
+    Complex const quotient = Complex{u, big} / Complex{double{1}, double{0}};
+    INFO("(u, big) / (1, 0) = " << quotient);
+    CHECK(isEqual(quotient, u, big));
+
+    Complex quotientAssign = Complex{big, u};
+    quotientAssign /= Complex{double{1}, double{0}};
+    INFO("(big, u) /= (1, 0) -> " << quotientAssign);
+    CHECK(isEqual(quotientAssign, big, u));
+
+    Complex const quotientImag = Complex{u, big} / Complex{double{0}, double{1}};
+    INFO("(u, big) / (0, 1) = " << quotientImag);
+    CHECK(isEqual(quotientImag, big, -u));
+}
