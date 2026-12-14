@@ -24,14 +24,16 @@ namespace alpaka::math
         {
             //! Real part of (a + ib) / (c + id) in Smith's algorithm, for |d| <= |c|, r = d / c and den = c + d * r.
             //!
-            //! When b * r underflows, b / den is formed first so that a representable contribution is not lost.
+            //! When b * r is subnormal or zero, it has lost precision and a + b * r can cancel to a wrong value, so
+            //! b / den is formed first and the contributions are added after the division.
             template<typename T>
             constexpr T complexDivideReal(T const& a, T const& b, T const& c, T const& d, T const& r, T const& den)
             {
                 if(r != T{0})
                 {
                     T const br = b * r;
-                    if(br != T{0})
+                    T const absBr = br < T{0} ? -br : br;
+                    if(absBr >= std::numeric_limits<T>::min())
                         return (a + br) / den;
                     return a / den + (b / den) * r;
                 }

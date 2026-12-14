@@ -158,3 +158,32 @@ TEST_CASE("mathDivisionLimitsComplexDouble", "[math] [operator]")
     INFO("4u / (2, 2) = " << quotientReal);
     CHECK(isExpected(quotientReal));
 }
+
+TEST_CASE("mathDivisionPartialUnderflowComplexDouble", "[math] [operator]")
+{
+    // b * r = 1.5 * denorm_min is subnormal and rounds to 2 * denorm_min, so a + b * r cancels to 0 although the
+    // real part of the quotient is representable. Both branches of Smith's algorithm (|d| <= |c| and |d| > |c|).
+    using Complex = alpaka::math::Complex<double>;
+    auto const u = std::numeric_limits<double>::denorm_min();
+    auto const b = 0x1.8p-600;
+    auto const c = 0x1p-600;
+    auto const expectedReal = -0x1p-475;
+    auto const isExpected = [&](Complex const& value, double imag)
+    {
+        return alpaka::math::floatEqualExactNoWarning(value.real(), expectedReal)
+               && alpaka::math::floatEqualExactNoWarning(value.imag(), imag);
+    };
+
+    Complex const quotient = Complex{double{-2} * u, b} / Complex{c, u};
+    INFO("(-2u, b) / (c, u) = " << quotient);
+    CHECK(isExpected(quotient, double{1.5}));
+
+    Complex quotientAssign = Complex{double{-2} * u, b};
+    quotientAssign /= Complex{c, u};
+    INFO("(-2u, b) /= (c, u) -> " << quotientAssign);
+    CHECK(isExpected(quotientAssign, double{1.5}));
+
+    Complex const quotientSwapped = Complex{b, double{-2} * u} / Complex{u, c};
+    INFO("(b, -2u) / (u, c) = " << quotientSwapped);
+    CHECK(isExpected(quotientSwapped, double{-1.5}));
+}
