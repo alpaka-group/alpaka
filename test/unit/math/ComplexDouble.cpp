@@ -109,3 +109,52 @@ TEST_CASE("mathDivisionRangeComplexDouble", "[math] [operator]")
         }
     }
 }
+
+TEST_CASE("mathDivisionLimitsComplexDouble", "[math] [operator]")
+{
+    // Operands close to the limits of double, where the intermediate values of the division must not overflow or
+    // underflow although the quotient is representable.
+    using Complex = alpaka::math::Complex<double>;
+    using Limits = std::numeric_limits<double>;
+    auto const tolerance = double{4} * Limits::epsilon();
+    auto const isOne = [&](Complex const& value)
+    { return std::abs(value.real() - double{1}) <= tolerance && std::abs(value.imag()) <= tolerance; };
+
+    auto const values = std::array{
+        Complex{Limits::denorm_min(), Limits::denorm_min()},
+        Complex{Limits::min(), -Limits::min()},
+        Complex{double{0.75} * Limits::max(), double{0.75} * Limits::max()},
+        Complex{-Limits::max(), double{0.5} * Limits::max()}};
+    for(auto const& z : values)
+    {
+        INFO("z=" << z);
+        Complex const quotient = z / z;
+        INFO("z / z = " << quotient);
+        CHECK(isOne(quotient));
+
+        Complex quotientAssign = z;
+        quotientAssign /= z;
+        INFO("z /= z -> " << quotientAssign);
+        CHECK(isOne(quotientAssign));
+    }
+
+    // the quotient is subnormal, it must not be flushed to zero by an intermediate underflow
+    auto const u = Limits::denorm_min();
+    auto const isExpected = [&](Complex const& value)
+    {
+        return alpaka::math::floatEqualExactNoWarning(value.real(), u)
+               && alpaka::math::floatEqualExactNoWarning(value.imag(), -u);
+    };
+    auto const lhs = Complex{double{4} * u, double{0}};
+    auto const rhs = Complex{double{2}, double{2}};
+    Complex const quotient = lhs / rhs;
+    INFO("(4u, 0) / (2, 2) = " << quotient);
+    CHECK(isExpected(quotient));
+    Complex quotientAssign = lhs;
+    quotientAssign /= rhs;
+    INFO("(4u, 0) /= (2, 2) -> " << quotientAssign);
+    CHECK(isExpected(quotientAssign));
+    Complex const quotientReal = double{4} * u / rhs;
+    INFO("4u / (2, 2) = " << quotientReal);
+    CHECK(isExpected(quotientReal));
+}

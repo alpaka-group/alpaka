@@ -109,3 +109,63 @@ TEST_CASE("mathDivisionRangeComplexFloat", "[math] [operator]")
         }
     }
 }
+
+TEST_CASE("mathDivisionLimitsComplexFloat", "[math] [operator]")
+{
+    // Operands close to the limits of float, where the intermediate values of the division must not overflow or
+    // underflow although the quotient is representable.
+    using Complex = alpaka::math::Complex<float>;
+    using Limits = std::numeric_limits<float>;
+    auto const tolerance = float{4} * Limits::epsilon();
+    auto const isOne = [&](Complex const& value)
+    { return std::abs(value.real() - float{1}) <= tolerance && std::abs(value.imag()) <= tolerance; };
+
+    auto const values = std::array{
+        Complex{Limits::denorm_min(), Limits::denorm_min()},
+        Complex{Limits::min(), -Limits::min()},
+        Complex{float{0.75} * Limits::max(), float{0.75} * Limits::max()},
+        Complex{-Limits::max(), float{0.5} * Limits::max()}};
+    for(auto const& z : values)
+    {
+        INFO("z=" << z);
+        Complex const quotient = z / z;
+        INFO("z / z = " << quotient);
+        CHECK(isOne(quotient));
+
+        Complex quotientAssign = z;
+        quotientAssign /= z;
+        INFO("z /= z -> " << quotientAssign);
+        CHECK(isOne(quotientAssign));
+    }
+
+    // the quotient is subnormal, it must not be flushed to zero by an intermediate underflow
+    auto const u = Limits::denorm_min();
+    auto const isExpected = [&](Complex const& value)
+    {
+        return alpaka::math::floatEqualExactNoWarning(value.real(), u)
+               && alpaka::math::floatEqualExactNoWarning(value.imag(), -u);
+    };
+    auto const lhs = Complex{float{4} * u, float{0}};
+    auto const rhs = Complex{float{2}, float{2}};
+    Complex const quotient = lhs / rhs;
+    INFO("(4u, 0) / (2, 2) = " << quotient);
+    CHECK(isExpected(quotient));
+    Complex quotientAssign = lhs;
+    quotientAssign /= rhs;
+    INFO("(4u, 0) /= (2, 2) -> " << quotientAssign);
+    CHECK(isExpected(quotientAssign));
+    Complex const quotientReal = float{4} * u / rhs;
+    INFO("4u / (2, 2) = " << quotientReal);
+    CHECK(isExpected(quotientReal));
+}
+
+TEST_CASE("mathDivisionMixedTypesComplexFloat", "[math] [operator]")
+{
+    // The divisor does not fit into float, the quotient does.
+    auto quotient = alpaka::math::Complex<float>{1e30f, 0.f};
+    quotient /= alpaka::math::Complex<double>{1e40, 1e40};
+    INFO("(1e30, 0) /= (1e40, 1e40) -> " << quotient);
+    auto const tolerance = 4.f * std::numeric_limits<float>::epsilon() * 5e-11f;
+    CHECK(std::abs(quotient.real() - 5e-11f) <= tolerance);
+    CHECK(std::abs(quotient.imag() + 5e-11f) <= tolerance);
+}

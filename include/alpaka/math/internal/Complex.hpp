@@ -13,6 +13,7 @@
 #include <cmath>
 #include <complex>
 #include <iostream>
+#include <limits>
 #include <type_traits>
 
 namespace alpaka::math
@@ -21,24 +22,87 @@ namespace alpaka::math
     {
         namespace detail
         {
+            //! Real part of (a + ib) / (c + id) in Smith's algorithm, for |d| <= |c|, r = d / c and den = c + d * r.
+            //!
+            //! When b * r underflows, b / den is formed first so that a representable contribution is not lost.
+            template<typename T>
+            constexpr T complexDivideReal(T const& a, T const& b, T const& c, T const& d, T const& r, T const& den)
+            {
+                if(r != T{0})
+                {
+                    T const br = b * r;
+                    if(br != T{0})
+                        return (a + br) / den;
+                    return a / den + (b / den) * r;
+                }
+                return (a + d * (b / c)) / den;
+            }
+
             //! Divide (a + ib) by (c + id) and write the result to the output parameters.
             //!
-            //! The divisor is scaled by 1 / (|c| + |d|) before the squared magnitude is formed, so the intermediate
-            //! values do not overflow or underflow when |c| or |d| is close to the limits of T.
-            //! The naive formula (ac + bd) / (c^2 + d^2) returns NaN or 0 already for |c|, |d| > sqrt(max(T)).
+            //! Smith's algorithm with the power-of-two prescaling of Baudin and Smith, "A Robust Complex Division in
+            //! Scilab" (2012). The naive formula (ac + bd) / (c^2 + d^2) returns NaN or 0 already for |c|, |d| >
+            //! sqrt(max(T)). The prescaling keeps the intermediate values in range for operands close to max(T) and
+            //! for subnormal operands, and it does not need a library call, so the function works on all backends.
             template<typename T>
-            constexpr void complexDivide(T const& a, T const& b, T const& c, T const& d, T& real, T& imag)
+            constexpr void complexDivide(T a, T b, T c, T d, T& real, T& imag)
             {
+                constexpr T overflowLimit = std::numeric_limits<T>::max() / T{2};
+                constexpr T eps = std::numeric_limits<T>::epsilon();
+                constexpr T underflowLimit = std::numeric_limits<T>::min() * T{2} / eps;
+                constexpr T up = T{2} / (eps * eps);
+
+                T const absA = a < T{0} ? -a : a;
+                T const absB = b < T{0} ? -b : b;
                 T const absC = c < T{0} ? -c : c;
                 T const absD = d < T{0} ? -d : d;
-                T const scale = T{1} / (absC + absD);
-                T const as = a * scale;
-                T const bs = b * scale;
-                T const cs = c * scale;
-                T const ds = d * scale;
-                T const invNorm = T{1} / (cs * cs + ds * ds);
-                real = (as * cs + bs * ds) * invNorm;
-                imag = (bs * cs - as * ds) * invNorm;
+                T const maxAB = absA > absB ? absA : absB;
+                T const maxCD = absC > absD ? absC : absD;
+
+                // all factors are powers of two, so the scaling is exact
+                T scale = T{1};
+                if(maxAB >= overflowLimit)
+                {
+                    a *= T{0.5};
+                    b *= T{0.5};
+                    scale *= T{2};
+                }
+                if(maxCD >= overflowLimit)
+                {
+                    c *= T{0.5};
+                    d *= T{0.5};
+                    scale *= T{0.5};
+                }
+                if(maxAB <= underflowLimit)
+                {
+                    a *= up;
+                    b *= up;
+                    scale /= up;
+                }
+                if(maxCD <= underflowLimit)
+                {
+                    c *= up;
+                    d *= up;
+                    scale *= up;
+                }
+
+                if(absD <= absC)
+                {
+                    T const r = d / c;
+                    T const den = c + d * r;
+                    real = complexDivideReal(a, b, c, d, r, den);
+                    imag = complexDivideReal(b, -a, c, d, r, den);
+                }
+                else
+                {
+                    // (a + ib) / (c + id) is the complex conjugate of (b + ia) / (d + ic)
+                    T const r = c / d;
+                    T const den = d + c * r;
+                    real = complexDivideReal(b, a, d, c, r, den);
+                    imag = -complexDivideReal(a, -b, d, c, r, den);
+                }
+                real *= scale;
+                imag *= scale;
             }
         } // namespace detail
 
@@ -187,17 +251,19 @@ namespace alpaka::math
             template<typename U>
             constexpr Complex& operator/=(Complex<U> const& other)
             {
-                T newReal{};
-                T newImag{};
+                // divide in the common type, so that a divisor out of the range of T is not narrowed first
+                using V = std::common_type_t<T, U>;
+                V newReal{};
+                V newImag{};
                 detail::complexDivide(
-                    m_real,
-                    m_imag,
-                    static_cast<T>(other.real()),
-                    static_cast<T>(other.imag()),
+                    static_cast<V>(m_real),
+                    static_cast<V>(m_imag),
+                    static_cast<V>(other.real()),
+                    static_cast<V>(other.imag()),
                     newReal,
                     newImag);
-                m_real = newReal;
-                m_imag = newImag;
+                m_real = static_cast<T>(newReal);
+                m_imag = static_cast<T>(newImag);
                 return *this;
             }
 
