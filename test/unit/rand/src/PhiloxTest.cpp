@@ -3,6 +3,7 @@
  */
 
 #include <alpaka/math/FloatEqualExact.hpp>
+#include <alpaka/rand/Philox/PhiloxStatelessKeyedBase.hpp>
 #include <alpaka/rand/RandDefault.hpp>
 #include <alpaka/rand/RandPhilox.hpp>
 #include <alpaka/rand/RandPhiloxStateless.hpp>
@@ -263,6 +264,32 @@ namespace
     };
 } // namespace
 
+namespace
+{
+    using PhiloxKeyed = alpaka::rand::engine::PhiloxStatelessKeyedBase<alpaka::rand::engine::PhiloxParams<4, 32, 10>>;
+
+    constexpr auto philoxKnownAnswerPasses(std::size_t index) -> bool
+    {
+        using Gen = alpaka::rand::PhiloxStateless4x32x10Vector;
+        auto const answer = philoxKnownAnswer(index);
+        auto const result = Gen::generate(
+            typename Gen::Counter{answer.counter[0], answer.counter[1], answer.counter[2], answer.counter[3]},
+            typename Gen::Key{answer.key[0], answer.key[1]});
+        for(std::size_t i = 0; i < 4; ++i)
+        {
+            if(result[i] != answer.expected[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The stateless engine is constexpr, so the Random123 known answers are checked at compile time.
+    static_assert(philoxKnownAnswerPasses(0) && philoxKnownAnswerPasses(1) && philoxKnownAnswerPasses(2));
+    static_assert(PhiloxKeyed(PhiloxKeyed::Key{0, 0})(PhiloxKeyed::Counter{0, 0, 0, 0})[0] == 0x6627'e8d5);
+} // namespace
+
 TEST_CASE("HostStatelessEngineKnownAnswers", "[rand]")
 {
     using Gen = alpaka::rand::PhiloxStateless4x32x10Vector;
@@ -311,6 +338,60 @@ TEMPLATE_LIST_TEST_CASE("PhiloxRandomGeneratorKnownAnswers", "[rand]", alpaka::t
     alpaka::test::KernelExecutionFixture<Acc> fixture(alpaka::Vec<Dim, Idx>::ones());
 
     PhiloxTestKernelKnownAnswers kernel;
+
+    REQUIRE(fixture(kernel));
+}
+
+TEST_CASE("HostStatelessKeyedEngine", "[rand]")
+{
+    auto const answer = philoxKnownAnswer(2);
+    PhiloxKeyed::Key const key{answer.key[0], answer.key[1]};
+    PhiloxKeyed keyed(key);
+    auto const result
+        = keyed(PhiloxKeyed::Counter{answer.counter[0], answer.counter[1], answer.counter[2], answer.counter[3]});
+    for(std::size_t i = 0; i < 4; ++i)
+    {
+        CHECK(result[i] == answer.expected[i]);
+    }
+
+    // An assignment selects another key.
+    keyed = PhiloxKeyed(PhiloxKeyed::Key{0, 0});
+    auto const zero = keyed(PhiloxKeyed::Counter{0, 0, 0, 0});
+    CHECK(zero[0] == 0x6627'e8d5);
+    CHECK(zero[3] == 0x9b00'dbd8);
+}
+
+class PhiloxTestKernelKeyed
+{
+public:
+    ALPAKA_NO_HOST_ACC_WARNING
+    template<typename TAcc>
+    ALPAKA_FN_ACC auto operator()(TAcc const& /* acc */, bool* success) const -> void
+    {
+        for(std::size_t index = 0; index < numPhiloxKnownAnswers; ++index)
+        {
+            auto const answer = philoxKnownAnswer(index);
+            PhiloxKeyed::Key const key{answer.key[0], answer.key[1]};
+            PhiloxKeyed const keyed(key);
+            auto const result = keyed(
+                PhiloxKeyed::Counter{answer.counter[0], answer.counter[1], answer.counter[2], answer.counter[3]});
+            for(std::size_t i = 0; i < 4; ++i)
+            {
+                ALPAKA_CHECK(*success, result[i] == answer.expected[i]);
+            }
+        }
+    }
+};
+
+TEMPLATE_LIST_TEST_CASE("PhiloxRandomGeneratorKeyedKnownAnswers", "[rand]", alpaka::test::TestAccs)
+{
+    using Acc = TestType;
+    using Idx = alpaka::Idx<Acc>;
+    using Dim = alpaka::Dim<Acc>;
+
+    alpaka::test::KernelExecutionFixture<Acc> fixture(alpaka::Vec<Dim, Idx>::ones());
+
+    PhiloxTestKernelKeyed kernel;
 
     REQUIRE(fixture(kernel));
 }
