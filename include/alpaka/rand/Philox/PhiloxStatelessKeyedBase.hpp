@@ -22,13 +22,13 @@ namespace alpaka::rand::engine
         using Counter = typename PhiloxStateless<TParams>::Counter;
         using Key = typename PhiloxStateless<TParams>::Key;
 
-        Key const m_key;
+        Key m_key;
 
-        PhiloxStatelessKeyedBase(Key&& key) : m_key(std::move(key))
+        ALPAKA_FN_HOST_ACC constexpr PhiloxStatelessKeyedBase(Key const& key) : m_key(key)
         {
         }
 
-        ALPAKA_FN_HOST_ACC auto operator()(Counter const& counter) const
+        ALPAKA_FN_HOST_ACC constexpr auto operator()(Counter const& counter) const
         {
             return this->generate(counter, m_key);
         }

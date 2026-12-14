@@ -71,9 +71,9 @@ namespace alpaka::rand::engine
          * @param key value of the key
          * @return shuffled counter
          */
-        static ALPAKA_FN_HOST_ACC auto singleRound(Counter const& counter, Key const& key)
+        static ALPAKA_FN_HOST_ACC constexpr auto singleRound(Counter const& counter, Key const& key)
         {
-            std::uint32_t H0, L0, H1, L1;
+            std::uint32_t H0 = 0, L0 = 0, H1 = 0, L1 = 0;
             multiplyAndSplit64to32(counter[0], Constants::MULTIPLITER_4x32_0(), H0, L0);
             multiplyAndSplit64to32(counter[2], Constants::MULTIPLITER_4x32_1(), H1, L1);
             return Counter{H1 ^ counter[1] ^ key[0], L1, H0 ^ counter[3] ^ key[1], L0};
@@ -84,7 +84,7 @@ namespace alpaka::rand::engine
          * @param key the key to be bumped
          * @return the bumped key
          */
-        static ALPAKA_FN_HOST_ACC auto bumpKey(Key const& key)
+        static ALPAKA_FN_HOST_ACC constexpr auto bumpKey(Key const& key)
         {
             return Key{key[0] + Constants::WEYL_32_0(), key[1] + Constants::WEYL_32_1()};
         }
@@ -95,7 +95,7 @@ namespace alpaka::rand::engine
          * @param key_in initial state of the key
          * @return result of the PRNG shuffle; has the same size as the counter
          */
-        static ALPAKA_FN_HOST_ACC auto nRounds(Counter const& counter_in, Key const& key_in) -> Counter
+        static ALPAKA_FN_HOST_ACC constexpr auto nRounds(Counter const& counter_in, Key const& key_in) -> Counter
         {
             Key key{key_in};
             Counter counter = singleRound(counter_in, key);
@@ -117,7 +117,7 @@ namespace alpaka::rand::engine
          * @param key initial state of the key
          * @return result of the PRNG shuffle; has the same size as the counter
          */
-        static ALPAKA_FN_HOST_ACC auto generate(Counter const& counter, Key const& key) -> Counter
+        static ALPAKA_FN_HOST_ACC constexpr auto generate(Counter const& counter, Key const& key) -> Counter
         {
             return nRounds(counter, key);
         }
