@@ -70,11 +70,9 @@ struct alpaka::trait::WarpSize<MatchAnyMultipleThreadWarpTestKernel<TWarpSize>, 
 
 TEMPLATE_LIST_TEST_CASE("match_any", "[warp]", alpaka::test::TestAccs)
 {
-    using Acc = TestType;
-
 #if defined(ALPAKA_ACC_SYCL_ENABLED) && defined(__INTEL_LLVM_COMPILER) && __INTEL_LLVM_COMPILER < 20'250'300
     if constexpr(alpaka::accMatchesTags<
-                     Acc,
+                     TestType,
                      alpaka::TagCpuSycl,
                      alpaka::TagGpuSyclIntel,
                      alpaka::TagGpuSyclNvidia,
@@ -91,6 +89,8 @@ TEMPLATE_LIST_TEST_CASE("match_any", "[warp]", alpaka::test::TestAccs)
     WARN("Test disabled for the target accelerator");
     return;
 #else
+    using Acc = TestType;
+
     using Dim = alpaka::Dim<Acc>;
     using Idx = alpaka::Idx<Acc>;
 
