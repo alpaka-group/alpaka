@@ -115,6 +115,10 @@ TEMPLATE_LIST_TEST_CASE("warp_algos", "[warp]", alpaka::test::TestAccs)
         WARN("Test disabled for SYCL");
         return;
     }
+#elif(defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX < ALPAKA_VERSION_NUMBER(7, 0, 0))                       \
+    || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP < ALPAKA_VERSION_NUMBER(7, 0, 0))
+    WARN("Test disabled for the target accelerator");
+    return;
 #else
     using Dim = alpaka::Dim<Acc>;
     using Idx = alpaka::Idx<Acc>;
