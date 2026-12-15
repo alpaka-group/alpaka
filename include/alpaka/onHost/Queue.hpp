@@ -9,6 +9,7 @@
 #include "alpaka/executor.hpp"
 #include "alpaka/onHost/Event.hpp"
 #include "alpaka/onHost/FrameSpec.hpp"
+#include "alpaka/onHost/LaunchPolicyList.hpp"
 #include "alpaka/onHost/QueuePolicyList.hpp"
 #include "alpaka/onHost/concepts.hpp"
 #include "alpaka/onHost/internal/interface.hpp"
@@ -128,14 +129,16 @@ namespace alpaka::onHost
 
         /** Enqueue a kernel functor to a queue.
          *
-         * @param launchCfg Thread or frame specification which provides a chunked description of the thread or
-         * frame index domain.
+         * @param launchPolicyList Thread or frame specification together with launch policies, see
+         * onHost::LaunchPolicyList.
          * @param kernelBundle The compute kernel and its arguments.
+         * @throw std::runtime_error if a thread specification exceeds onHost::hint::MaxThreadsPerBlock
          */
         void enqueue(
-            onHost::concepts::ThreadOrFrameSpec auto const& launchCfg,
+            alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
             alpaka::concepts::KernelBundle auto const& kernelBundle) const
         {
+            auto const& launchCfg = launchPolicyList.getSpec();
             if constexpr(
                 isFrameSpec_v<ALPAKA_TYPEOF(launchCfg)>
                 && ALPAKA_TYPEOF(launchCfg)::getExecutor() == alpaka::exec::anyExecutor)
@@ -144,22 +147,52 @@ namespace alpaka::onHost
                     launchCfg.getNumFrames(),
                     launchCfg.getFrameExtents(),
                     alpaka::onHost::defaultExecutor(internal::getDevice(*m_queue.get()))};
-                internal::enqueue(*m_queue.get(), frameSpecWithExecutor, kernelBundle);
+                internal::enqueue(*m_queue.get(), launchPolicyList.withSpec(frameSpecWithExecutor), kernelBundle);
             }
-            else if constexpr(
-                isThreadSpec_v<ALPAKA_TYPEOF(launchCfg)>
-                && ALPAKA_TYPEOF(launchCfg)::getExecutor() == alpaka::exec::anyExecutor)
+            else if constexpr(isThreadSpec_v<ALPAKA_TYPEOF(launchCfg)>)
             {
-                ThreadSpec threadSpecWithExecutor = ThreadSpec{
-                    launchCfg.getNumBlocks(),
-                    launchCfg.getNumThreads(),
-                    alpaka::onHost::defaultExecutor(internal::getDevice(*m_queue.get()))};
-                internal::enqueue(*m_queue.get(), threadSpecWithExecutor, kernelBundle);
+                internal::checkLaunchPolicyList<ALPAKA_TYPEOF(launchPolicyList)>(launchCfg);
+                if constexpr(ALPAKA_TYPEOF(launchCfg)::getExecutor() == alpaka::exec::anyExecutor)
+                {
+                    ThreadSpec threadSpecWithExecutor = ThreadSpec{
+                        launchCfg.getNumBlocks(),
+                        launchCfg.getNumThreads(),
+                        alpaka::onHost::defaultExecutor(internal::getDevice(*m_queue.get()))};
+                    internal::enqueue(*m_queue.get(), launchPolicyList.withSpec(threadSpecWithExecutor), kernelBundle);
+                }
+                else
+                    internal::enqueue(*m_queue.get(), launchPolicyList, kernelBundle);
             }
             else
             {
-                internal::enqueue(*m_queue.get(), launchCfg, kernelBundle);
+                internal::enqueue(*m_queue.get(), launchPolicyList, kernelBundle);
             }
+        }
+
+        /** Enqueue a kernel functor to a queue.
+         *
+         * @param launchPolicyList Thread or frame specification together with launch policies, see
+         * onHost::LaunchPolicyList.
+         * @param f The compute kernel functor.
+         * @param args Arguments passed to the kernel functor.
+         */
+        void enqueue(alpaka::concepts::LaunchPolicyList auto const& launchPolicyList, auto const& f, auto&&... args)
+            const
+        {
+            enqueue(launchPolicyList, KernelBundle{f, onHost::makeAccessibleOnAcc(ALPAKA_FORWARD(args))...});
+        }
+
+        /** Enqueue a kernel functor to a queue.
+         *
+         * @param launchCfg Thread or frame specification which provides a chunked description of the thread or
+         * frame index domain.
+         * @param kernelBundle The compute kernel and its arguments.
+         */
+        void enqueue(
+            onHost::concepts::ThreadOrFrameSpec auto const& launchCfg,
+            alpaka::concepts::KernelBundle auto const& kernelBundle) const
+        {
+            enqueue(LaunchPolicyList{launchCfg}, kernelBundle);
         }
 
         /** Enqueue a kernel functor to a queue.
@@ -171,7 +204,9 @@ namespace alpaka::onHost
          */
         void enqueue(onHost::concepts::ThreadOrFrameSpec auto const& launchCfg, auto const& f, auto&&... args) const
         {
-            enqueue(launchCfg, KernelBundle{f, onHost::makeAccessibleOnAcc(ALPAKA_FORWARD(args))...});
+            enqueue(
+                LaunchPolicyList{launchCfg},
+                KernelBundle{f, onHost::makeAccessibleOnAcc(ALPAKA_FORWARD(args))...});
         }
 
         /** Enqueue an operation which is executed on the host side.

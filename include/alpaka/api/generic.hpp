@@ -84,6 +84,9 @@ namespace alpaka::internal::generic
                 return ss.str();
             });
 
-        onHost::internal::enqueue(internalQueue, frameSpec, KernelBundle{SimdFillKernel{}, dest, elementValue});
+        onHost::internal::enqueue(
+            internalQueue,
+            onHost::LaunchPolicyList{frameSpec},
+            KernelBundle{SimdFillKernel{}, dest, elementValue});
     }
 } // namespace alpaka::internal::generic
