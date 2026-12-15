@@ -49,13 +49,16 @@ struct MatchAnyMultipleThreadWarpTestKernel
 
         MaskType const match_mask = alpaka::warp::match_any(acc, mask, match_val);
 
-	if ( threadIdxInWarp % 2 ) {
-	  MaskType const odd_mask = alpaka::warp::activemask(acc);
-          ALPAKA_CHECK(*success, match_mask == odd_mask);
-	} else {
-          MaskType const even_mask = alpaka::warp::activemask(acc);
-          ALPAKA_CHECK(*success, match_mask == even_mask);
-	}
+        if(threadIdxInWarp % 2)
+        {
+            MaskType const odd_mask = alpaka::warp::activemask(acc);
+            ALPAKA_CHECK(*success, match_mask == odd_mask);
+        }
+        else
+        {
+            MaskType const even_mask = alpaka::warp::activemask(acc);
+            ALPAKA_CHECK(*success, match_mask == even_mask);
+        }
     }
 };
 
@@ -70,18 +73,24 @@ TEMPLATE_LIST_TEST_CASE("match_any", "[warp]", alpaka::test::TestAccs)
     using Acc = TestType;
 
 #if defined(ALPAKA_ACC_SYCL_ENABLED) && defined(__INTEL_LLVM_COMPILER) && __INTEL_LLVM_COMPILER < 20'250'300
-    if constexpr(alpaka::accMatchesTags<
-                     Acc,
-                     alpaka::TagCpuSycl,
-                     alpaka::TagGpuSyclIntel,
-                     alpaka::TagGpuSyclNvidia,
-                     alpaka::TagGpuSyclAmd,
-                     alpaka::TagFpgaSyclIntel,
-                     alpaka::TagGenericSycl>)
+    if constexpr(
+        alpaka::accMatchesTags<
+            Acc,
+            alpaka::TagCpuSycl,
+            alpaka::TagGpuSyclIntel,
+            alpaka::TagGpuSyclNvidia,
+            alpaka::TagGpuSyclAmd,
+            alpaka::TagFpgaSyclIntel,
+            alpaka::TagGenericSycl>)
     {
         WARN("Test disabled for SYCL");
         return;
     }
+#elif (defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX < ALPAKA_VERSION_NUMBER(7, 0, 0))                      \
+    || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP < ALPAKA_VERSION_NUMBER(7, 0, 0))
+
+    WARN("Test disabled for the target accelerator");
+    return;
 #else
     using Dim = alpaka::Dim<Acc>;
     using Idx = alpaka::Idx<Acc>;

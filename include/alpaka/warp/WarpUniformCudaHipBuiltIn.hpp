@@ -15,6 +15,9 @@
 
 namespace alpaka::warp
 {
+    template<typename...>
+    inline constexpr bool isSupported = false;
+
     //! The GPU CUDA/HIP warp.
     struct WarpUniformCudaHipBuiltIn : public interface::Implements<ConceptWarp, WarpUniformCudaHipBuiltIn>
     {
@@ -324,7 +327,8 @@ namespace alpaka::warp
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
                 return __match_any_sync(mask, val);
 #        else
-#            warning P100 architucture is not supported
+                static_assert(isSupported<T>, "match any is not supported for the accelerator target.");
+                return {};
 #        endif
             }
         };
@@ -343,24 +347,8 @@ namespace alpaka::warp
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
                 return __match_all_sync(mask, val, predicate);
 #        else
-                constexpr std::int32_t w_extent = GetSizeCompileTime<WarpUniformCudaHipBuiltIn>::getSizeCompileTime();
-                std::int32_t p = 0;
-                for(std::int32_t iter_lane_idx = 0; iter_lane_idx < w_extent; ++iter_lane_idx)
-                {
-                    T iter_val = __shfl_sync(mask, val, iter_lane_idx, w_extent);
-                    WarpUniformCudaHipBuiltIn::mask_type const iter_lane_mask
-                        = static_cast<WarpUniformCudaHipBuiltIn::mask_type>(1 << iter_lane_idx);
-                    if(iter_val == val)
-                        p = 1;
-                }
-
-                WarpUniformCudaHipBuiltIn::mask_type updated_mask = __ballot_sync(mask, p);
-                bool const is_all = (updated_mask == mask);
-                if(is_all)
-                    *predicate = 0;
-                else
-                    *predicate = 1;
-                return is_all ? mask : static_cast<WarpUniformCudaHipBuiltIn::mask_type>(0);
+                static_assert(isSupported<T>, "match all is not supported for the accelerator target.");
+                return {};
 #        endif
             }
         };
@@ -368,6 +356,7 @@ namespace alpaka::warp
         template<>
         struct SyncWarpThreads<WarpUniformCudaHipBuiltIn>
         {
+	    template<typename T = void>	
             static __device__ auto syncWarpThreads(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
                 WarpUniformCudaHipBuiltIn::mask_type mask) -> void
@@ -375,6 +364,9 @@ namespace alpaka::warp
 #        if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)                                                                      \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(6, 2, 0))
                 __syncwarp(mask);
+#        else
+                static_assert(isSupported<T>, "syncwarp is not supported for the accelerator target.");
+
 #        endif
             }
         };
