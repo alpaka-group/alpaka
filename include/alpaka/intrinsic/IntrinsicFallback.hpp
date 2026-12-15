@@ -39,25 +39,29 @@ namespace alpaka
         }
 
         template<typename TValue>
-        static auto brevFallback(TValue value) -> TValue
+        static constexpr auto brevFallback(TValue value) -> TValue
         {
-            if(value == 0 || value == ~TValue{0})
-                return value;
+            static_assert(std::is_same_v<TValue, std::uint32_t> || std::is_same_v<TValue, std::uint64_t>);
 
-            TValue mask{1};
-            TValue result{0};
-
-            std::uint32_t const bits = sizeof(value) * 8;
-            for(std::uint32_t bit = 0; bit < bits; bit++)
+            if constexpr(sizeof(TValue) == 4)
             {
-                if(value & mask)
-                {
-                    result |= mask << (bits - bit - 1);
-                }
-                mask = mask << 1;
-            }
+                value = ((value & 0xAAAA'AAAAu) >> 1) | ((value & 0x5555'5555u) << 1);
+                value = ((value & 0xCCCC'CCCCu) >> 2) | ((value & 0x3333'3333u) << 2);
+                value = ((value & 0xF0F0'F0F0u) >> 4) | ((value & 0x0F0F'0F0Fu) << 4);
+                value = ((value & 0xFF00'FF00u) >> 8) | ((value & 0x00FF'00FFu) << 8);
 
-            return result;
+                return (value >> 16) | (value << 16);
+            }
+            else
+            {
+                value = ((value & 0xAAAA'AAAA'AAAA'AAAAULL) >> 1) | ((value & 0x5555'5555'5555'5555ULL) << 1);
+                value = ((value & 0xCCCC'CCCC'CCCC'CCCCULL) >> 2) | ((value & 0x3333'3333'3333'3333ULL) << 2);
+                value = ((value & 0xF0F0'F0F0'F0F0'F0F0ULL) >> 4) | ((value & 0x0F0F'0F0F'0F0F'0F0FULL) << 4);
+                value = ((value & 0xFF00'FF00'FF00'FF00ULL) >> 8) | ((value & 0x00FF'00FF'00FF'00FFULL) << 8);
+                value = ((value & 0xFFFF'0000'FFFF'0000ULL) >> 16) | ((value & 0x0000'FFFF'0000'FFFFULL) << 16);
+
+                return (value >> 32) | (value << 32);
+            }
         }
 
         template<typename TValue>

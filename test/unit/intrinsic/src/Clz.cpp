@@ -33,22 +33,14 @@ public:
 private:
     ALPAKA_FN_ACC static auto clzNaive(TInput value) -> std::int32_t
     {
-        if(value == 0)
-            return sizeof(TInput) == 8 ? 32 : 64;
-        else if(value == std::numeric_limits<TInput>::max())
-            return 0;
-        std::int32_t result = 0;
+        std::int32_t result = std::numeric_limits<TInput>::digits;
 
-        TInput mask = 1;
-
-        for(std::uint32_t i = 0; i < sizeof(TInput) * 8; i++)
+        while(value != 0)
         {
-            if((value & mask) == 0)
-            {
-                result += 1;
-            }
-            mask = mask << 1;
+            value >>= 1;
+            --result;
         }
+
         return result;
     }
 };

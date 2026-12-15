@@ -86,7 +86,7 @@ namespace alpaka::trait
 
         static auto clz(IntrinsicGenericSycl const&, std::uint64_t value) -> std::int32_t
         {
-            return sycl::clz(static_cast<std::int32_t>(value));
+            return static_cast<std::int32_t>(( sycl::clz(static_cast<std::int64_t>(value)));
         }
     };
 

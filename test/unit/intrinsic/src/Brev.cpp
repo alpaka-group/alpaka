@@ -33,23 +33,16 @@ public:
 private:
     ALPAKA_FN_ACC static auto brevNaive(TInput value) -> TInput
     {
-        if(value == 0 || value == std::numeric_limits<TInput>::max())
-            return value;
+        TInput result{0};
+        constexpr auto bits = std::numeric_limits<TInput>::digits;
 
-        TInput mask{1};
-        TInput res{0};
-
-        constexpr std::uint32_t bits = sizeof(value) * 8;
-        for(std::uint32_t bit = 0; bit < bits; bit++)
+        for(int bit = 0; bit < bits; ++bit)
         {
-            if(value & mask)
-            {
-                res |= mask << (bits - bit - 1);
-            }
-            mask = mask << 1;
+            result = (result << 1) | (value & TInput{1});
+            value >>= 1;
         }
 
-        return res;
+        return result;
     }
 };
 
