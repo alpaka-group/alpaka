@@ -320,8 +320,8 @@ namespace alpaka::warp
             template<typename T>
             static __device__ auto match_any(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
-                T val) -> WarpUniformCudaHipBuiltIn::mask_type
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] T val) -> WarpUniformCudaHipBuiltIn::mask_type
             {
 #        if (defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))               \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))
@@ -339,9 +339,9 @@ namespace alpaka::warp
             template<typename T>
             static __device__ auto match_all(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
-                T val,
-                std::int32_t* predicate) -> WarpUniformCudaHipBuiltIn::mask_type
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] T val,
+                [[maybe_unused]] std::int32_t* predicate) -> WarpUniformCudaHipBuiltIn::mask_type
             {
 #        if (defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && ALPAKA_ARCH_PTX >= ALPAKA_VERSION_NUMBER(7, 0, 0))               \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(7, 0, 0))

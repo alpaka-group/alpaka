@@ -33,7 +33,7 @@ namespace alpaka
         template<>
         struct Popcount<IntrinsicUniformCudaHipBuiltIn>
         {
-            __device__ static auto popcount(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint32_t value)
+            static __device__ auto popcount(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint32_t value)
                 -> std::int32_t
             {
                 // clang as CUDA compiler change the interface to unsigned values for clang >=18
@@ -44,7 +44,7 @@ namespace alpaka
 #        endif
             }
 
-            __device__ static auto popcount(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint64_t value)
+            static __device__ auto popcount(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint64_t value)
                 -> std::int32_t
             {
                 // clang as CUDA compiler change the interface to unsigned values for clang >=18
@@ -59,13 +59,13 @@ namespace alpaka
         template<>
         struct Ffs<IntrinsicUniformCudaHipBuiltIn>
         {
-            __device__ static auto ffs(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::int32_t value)
+            static __device__ auto ffs(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::int32_t value)
                 -> std::int32_t
             {
                 return static_cast<std::int32_t>(__ffs(static_cast<int>(value)));
             }
 
-            __device__ static auto ffs(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::int64_t value)
+            static __device__ auto ffs(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::int64_t value)
                 -> std::int32_t
             {
                 return static_cast<std::int32_t>(__ffsll(static_cast<long long>(value)));
@@ -94,13 +94,13 @@ namespace alpaka
             static __device__ auto clz(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint32_t value)
                 -> std::int32_t
             {
-                return __clz(value);
+                return __clz(static_cast<int>(value));
             }
 
-            static __device__ auto brev(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint64_t value)
+            static __device__ auto clz(IntrinsicUniformCudaHipBuiltIn const& /*intrinsic*/, std::uint64_t value)
                 -> std::int32_t
             {
-                return __clzll(value);
+                return __clzll(static_cast<long long>(value));
             }
         };
 
