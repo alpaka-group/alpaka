@@ -356,7 +356,7 @@ namespace alpaka::warp
         template<>
         struct SyncWarpThreads<WarpUniformCudaHipBuiltIn>
         {
-	    template<typename T = void>	
+            template<typename T = void>
             static __device__ auto syncWarpThreads(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
                 WarpUniformCudaHipBuiltIn::mask_type mask) -> void
