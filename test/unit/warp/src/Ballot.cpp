@@ -162,27 +162,27 @@ TEMPLATE_LIST_TEST_CASE("ballot", "[warp]", alpaka::test::TestAccs)
                 if(warpExtent == 4)
                 {
                     REQUIRE(fixture(BallotMultipleThreadWarpTestKernel<4>{}));
-		    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<4>{}));
+                    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<4>{}));
                 }
                 else if(warpExtent == 8)
                 {
                     REQUIRE(fixture(BallotMultipleThreadWarpTestKernel<8>{}));
-		    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<8>{}));
+                    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<8>{}));
                 }
                 else if(warpExtent == 16)
                 {
                     REQUIRE(fixture(BallotMultipleThreadWarpTestKernel<16>{}));
-		    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<16>{}));
+                    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<16>{}));
                 }
                 else if(warpExtent == 32)
                 {
                     REQUIRE(fixture(BallotMultipleThreadWarpTestKernel<32>{}));
-		    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<32>{}));
+                    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<32>{}));
                 }
                 else if(warpExtent == 64)
                 {
                     REQUIRE(fixture(BallotMultipleThreadWarpTestKernel<64>{}));
-		    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<64>{}));
+                    REQUIRE(fixture(MaskBallotMultipleThreadWarpTestKernel<64>{}));
                 }
             }
         }

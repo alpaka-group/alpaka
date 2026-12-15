@@ -242,27 +242,27 @@ TEMPLATE_LIST_TEST_CASE("shfl_down", "[warp]", alpaka::test::TestAccs)
                 if(warpExtent == 4)
                 {
                     REQUIRE(fixture(ShflDownMultipleThreadWarpTestKernel<4>{}));
-		    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<4>{}));
+                    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<4>{}));
                 }
                 else if(warpExtent == 8)
                 {
                     REQUIRE(fixture(ShflDownMultipleThreadWarpTestKernel<8>{}));
-		    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<8>{}));
+                    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<8>{}));
                 }
                 else if(warpExtent == 16)
                 {
                     REQUIRE(fixture(ShflDownMultipleThreadWarpTestKernel<16>{}));
-		    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<16>{}));
+                    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<16>{}));
                 }
                 else if(warpExtent == 32)
                 {
                     REQUIRE(fixture(ShflDownMultipleThreadWarpTestKernel<32>{}));
-		    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<32>{}));
+                    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<32>{}));
                 }
                 else if(warpExtent == 64)
                 {
                     REQUIRE(fixture(ShflDownMultipleThreadWarpTestKernel<64>{}));
-		    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<64>{}));
+                    REQUIRE(fixture(MaskShflDownMultipleThreadWarpTestKernel<64>{}));
                 }
             }
         }
