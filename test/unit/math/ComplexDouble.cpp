@@ -61,6 +61,20 @@ TEST_CASE("mathPaddingComplexDouble", "[padding]")
     STATIC_REQUIRE(sizeof(alpaka::math::Complex<double>) == 2 * sizeof(double));
 }
 
+namespace
+{
+    //! Whether subnormal numbers are flushed to zero, as icpx does by default when optimizing (-ftz, which sets the
+    //! flush-to-zero and denormals-are-zero modes). Checks with subnormal operands or results can not pass then.
+    template<typename T>
+    bool subnormalsAreFlushed()
+    {
+        // volatile, so that the compiler does not evaluate the expressions at compile time
+        T volatile denormMin = std::numeric_limits<T>::denorm_min();
+        T volatile smallestNormal = std::numeric_limits<T>::min();
+        return !(denormMin > T{0}) || !(smallestNormal / T{2} > T{0});
+    }
+} // namespace
+
 TEST_CASE("mathDivisionRangeComplexDouble", "[math] [operator]")
 {
     // The squared magnitude of the divisor overflows or underflows double for these values, the quotient does not.
@@ -121,11 +135,10 @@ TEST_CASE("mathDivisionLimitsComplexDouble", "[math] [operator]")
     { return std::abs(value.real() - double{1}) <= tolerance && std::abs(value.imag()) <= tolerance; };
 
     auto const values = std::array{
-        Complex{Limits::denorm_min(), Limits::denorm_min()},
         Complex{Limits::min(), -Limits::min()},
         Complex{double{0.75} * Limits::max(), double{0.75} * Limits::max()},
         Complex{-Limits::max(), double{0.5} * Limits::max()}};
-    for(auto const& z : values)
+    auto const checkSelfDivision = [&](Complex const& z)
     {
         INFO("z=" << z);
         Complex const quotient = z / z;
@@ -136,7 +149,15 @@ TEST_CASE("mathDivisionLimitsComplexDouble", "[math] [operator]")
         quotientAssign /= z;
         INFO("z /= z -> " << quotientAssign);
         CHECK(isOne(quotientAssign));
-    }
+    };
+    for(auto const& z : values)
+        checkSelfDivision(z);
+
+    // the remaining checks need subnormal numbers
+    if(subnormalsAreFlushed<double>())
+        SKIP("subnormal numbers are flushed to zero");
+
+    checkSelfDivision(Complex{Limits::denorm_min(), Limits::denorm_min()});
 
     // the quotient is subnormal, it must not be flushed to zero by an intermediate underflow
     auto const u = Limits::denorm_min();
@@ -163,6 +184,8 @@ TEST_CASE("mathDivisionPartialUnderflowComplexDouble", "[math] [operator]")
 {
     // b * r = 1.5 * denorm_min is subnormal and rounds to 2 * denorm_min, so a + b * r cancels to 0 although the
     // real part of the quotient is representable. Both branches of Smith's algorithm (|d| <= |c| and |d| > |c|).
+    if(subnormalsAreFlushed<double>())
+        SKIP("subnormal numbers are flushed to zero");
     using Complex = alpaka::math::Complex<double>;
     auto const u = std::numeric_limits<double>::denorm_min();
     auto const b = 0x1.8p-600;
@@ -192,6 +215,8 @@ TEST_CASE("mathDivisionExactSubnormalProductComplexDouble", "[math] [operator]")
 {
     // b * r is subnormal but exact and a + b * r cancels exactly to denorm_min, the real part of the quotient is
     // denorm_min / c. Both branches of Smith's algorithm (|d| <= |c| and |d| > |c|).
+    if(subnormalsAreFlushed<double>())
+        SKIP("subnormal numbers are flushed to zero");
     using Complex = alpaka::math::Complex<double>;
     auto const u = std::numeric_limits<double>::denorm_min();
     auto const a = -0x1.8p-1024 + u;
@@ -223,6 +248,8 @@ TEST_CASE("mathDivisionExactSubnormalProductComplexDouble", "[math] [operator]")
 TEST_CASE("mathDivisionAxisAlignedComplexDouble", "[math] [operator]")
 {
     // The numerator is halved to avoid overflow, which must not flush its subnormal component.
+    if(subnormalsAreFlushed<double>())
+        SKIP("subnormal numbers are flushed to zero");
     using Complex = alpaka::math::Complex<double>;
     auto const u = std::numeric_limits<double>::denorm_min();
     auto const big = 0x1p1023;
