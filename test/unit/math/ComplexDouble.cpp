@@ -245,6 +245,28 @@ TEST_CASE("mathDivisionExactSubnormalProductComplexDouble", "[math] [operator]")
     CHECK(isExpected(quotientSwapped, -expectedImag));
 }
 
+TEST_CASE("mathDivisionByZeroComplexDouble", "[math] [operator]")
+{
+    // A zero divisor gives NaN components for all three division operators.
+    using Complex = alpaka::math::Complex<double>;
+    auto const isNaN = [](Complex const& value) { return std::isnan(value.real()) && std::isnan(value.imag()); };
+    auto const one = Complex{double{1}, double{1}};
+    auto const zero = Complex{double{0}, double{0}};
+
+    Complex const quotient = one / zero;
+    INFO("(1, 1) / (0, 0) = " << quotient);
+    CHECK(isNaN(quotient));
+
+    Complex quotientAssign = one;
+    quotientAssign /= zero;
+    INFO("(1, 1) /= (0, 0) -> " << quotientAssign);
+    CHECK(isNaN(quotientAssign));
+
+    Complex const quotientReal = double{1} / zero;
+    INFO("1 / (0, 0) = " << quotientReal);
+    CHECK(isNaN(quotientReal));
+}
+
 TEST_CASE("mathDivisionAxisAlignedComplexDouble", "[math] [operator]")
 {
     // The numerator is halved to avoid overflow, which must not flush its subnormal component.

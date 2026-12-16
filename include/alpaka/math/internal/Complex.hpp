@@ -53,6 +53,13 @@ namespace alpaka::math
                 constexpr T underflowLimit = std::numeric_limits<T>::min() * T{2} / eps;
                 constexpr T up = T{2} / (eps * eps);
 
+                // A zero divisor gives NaN components, like the previous implementation.
+                if(c == T{0} && d == T{0})
+                {
+                    real = std::numeric_limits<T>::quiet_NaN();
+                    imag = std::numeric_limits<T>::quiet_NaN();
+                    return;
+                }
                 // For a real or imaginary divisor the components can be divided directly. The prescaling below could
                 // flush a subnormal numerator component that is exact here.
                 if(d == T{0})
