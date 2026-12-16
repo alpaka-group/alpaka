@@ -52,7 +52,9 @@ struct MatchAllMultipleThreadWarpTestKernel
         if(match_val == 0)
             return;
 
-        MaskType const match_mask = alpaka::warp::match_all(acc, mask, match_val, &pred);
+        auto const new_mask = alpaka::warp::activemask(acc);
+
+        MaskType const match_mask = alpaka::warp::match_all(acc, new_mask, match_val, &pred);
 
         if(threadIdxInWarp % 2)
         {

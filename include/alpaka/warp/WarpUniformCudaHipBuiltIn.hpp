@@ -178,7 +178,7 @@ namespace alpaka::warp
 
             static __device__ auto ballot(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
                 std::int32_t predicate) -> WarpUniformCudaHipBuiltIn::mask_type
             {
 #        if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)                                                                      \
@@ -211,7 +211,7 @@ namespace alpaka::warp
             template<typename T>
             static __device__ auto shfl(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
                 T val,
                 int srcLane,
                 std::int32_t width) -> T
@@ -246,7 +246,7 @@ namespace alpaka::warp
             template<typename T>
             static __device__ auto shfl_up(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
                 T val,
                 std::uint32_t offset,
                 std::int32_t width) -> T
@@ -281,7 +281,7 @@ namespace alpaka::warp
             template<typename T>
             static __device__ auto shfl_down(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask,
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask,
                 T val,
                 std::uint32_t offset,
                 std::int32_t width) -> T
@@ -359,7 +359,7 @@ namespace alpaka::warp
             template<typename T = void>
             static __device__ auto syncWarpThreads(
                 [[maybe_unused]] warp::WarpUniformCudaHipBuiltIn const& warp,
-                WarpUniformCudaHipBuiltIn::mask_type mask) -> void
+                [[maybe_unused]] WarpUniformCudaHipBuiltIn::mask_type mask) -> void
             {
 #        if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)                                                                      \
             || (defined(ALPAKA_ACC_GPU_HIP_ENABLED) && ALPAKA_COMP_HIP >= ALPAKA_VERSION_NUMBER(6, 2, 0))
