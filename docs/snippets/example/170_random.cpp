@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 
 using namespace alpaka;
@@ -305,6 +306,10 @@ TEMPLATE_LIST_TEST_CASE(
 
     auto launch = [&](auto numThreads, auto& uniformOut, auto& normalOut, auto& hitsOut)
     {
+        // invalidate the outputs, so an element a launch does not write can not keep a value of the previous launch
+        onHost::fill(queue, uniformBuffer, std::numeric_limits<float>::quiet_NaN());
+        onHost::fill(queue, normalBuffer, std::numeric_limits<float>::quiet_NaN());
+        onHost::fill(queue, hitBuffer, std::numeric_limits<uint32_t>::max());
         onHost::ThreadSpec const threadSpec{numThreads, 1u, exec};
         queue.enqueue(threadSpec, KernelBundle{UniformRandomKernel{}, uniformBuffer, 77u});
         queue.enqueue(threadSpec, KernelBundle{NormalNoiseKernel{}, normalBuffer, 77u, 5.0f, 2.0f});
