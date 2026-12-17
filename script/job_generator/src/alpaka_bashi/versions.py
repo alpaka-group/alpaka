@@ -47,7 +47,7 @@ ALPAKA_CONTAINER_VERSION: str = "1.2"
 # Commit hash of the spack installation
 # Is the same version like the base images:
 # https://codebase.helmholtz.cloud/crp/alpaka-spack-buildcache/-/blob/main/dockerfile.py
-ALPAKA_SPACK_HASH = str(dotenv.get_key(str(files("alpaka_bashi").joinpath("spack.env")), "ALPAKA_SPACK_HASH"))
+ALPAKA_SPACK_HASH = str(dotenv.get_key(str(files("alpaka_bashi").joinpath("spack.env")), "APCI_SPACK_HASH"))
 # Commit has of the spack package registry
 ALPAKA_SPACK_PACKAGE_REGISTRY_HASH = str(
     dotenv.get_key(str(files("alpaka_bashi").joinpath("spack.env")), "APCI_SPACK_PACKAGES_REPO_HASH")

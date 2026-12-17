@@ -87,6 +87,9 @@ if [[ -n ${GITHUB_ACTIONS+x} ]]; then
         fi
     fi
     export APCI_OMP
+
+    # get hashes to install the correct spack and spack package registry version
+    source "${APCI_ALPAKA_ROOT}/script/job_generator/src/alpaka_bashi/spack.env"
 fi
 
 if [[ -n ${GITLAB_CI+x} ]]; then

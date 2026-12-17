@@ -159,9 +159,7 @@ jobs:
         run: "${APCI_ALPAKA_ROOT}/script/ci/install/basic.sh"
 
       - name: Install Spack
-        run: |
-          . "${APCI_ALPAKA_ROOT}/script/job_generator/src/alpaka_bashi/spack.env"
-          "${APCI_ALPAKA_ROOT}/script/ci/install/spack.sh"
+        run: "${APCI_ALPAKA_ROOT}/script/ci/install/spack.sh"
 
       - name: Install CMake
         run: "${APCI_ALPAKA_ROOT}/script/ci/install/cmake.sh"
