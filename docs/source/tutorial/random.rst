@@ -7,9 +7,12 @@ Parallel codes often need random numbers for Monte Carlo methods, randomized ini
 Using Random Numbers in a Kernel
 --------------------------------
 
-To avoid correlations between the random numbers of different elements, each element should get its own deterministic engine state.
-Create the engine for each element with the base seed as the key and the element index as the subsequence, ``rand::engine::Philox4x32x10 engine(seed, idx)``.
-An element's Philox random stream depends only on the seed and its index, so it is reproducible across thread counts and accelerators.
+To avoid correlations between the random numbers of different threads, each thread needs its own deterministic engine state.
+The numbers of an element should also not depend on how many threads work on the data.
+The examples therefore split the elements into chunks of a fixed size, ``chunkSize``, which does not depend on the number of threads or on the accelerator.
+A thread creates the engine for a chunk with the base seed as the key and the chunk index as the subsequence, ``rand::engine::Philox4x32x10 engine(seed, chunkBegin / chunkSize)``, and draws the numbers of all elements of the chunk from it in element order.
+The random stream of a chunk depends only on the seed and the chunk index, so it is reproducible across thread counts and accelerators, and the engine is set up once per chunk instead of once per element.
+The chunk size is part of the mapping from seed and element index to random number, a different chunk size gives different numbers.
 Distributions that use floating-point math, such as the normal distribution, can produce slightly different samples on CPUs and GPUs.
 The unique engine state can then be used to generate as many random samples as needed from the chosen distribution.
 
@@ -91,7 +94,7 @@ A classic example is `Monte Carlo <https://en.wikipedia.org/wiki/Monte_Carlo_met
 Draw points in the square ``[0, 1) x [0, 1)``, count how many land inside the unit quarter circle, and estimate ``pi`` from that ratio.
 The half-open interval matches array-style data access and avoids awkward endpoint corner cases.
 
-In the example each worker draws one point, writes ``1`` if the point falls inside the quarter circle, and then a reduction adds up all hits.
+In the example each element is one point, it writes ``1`` if the point falls inside the quarter circle, and then a reduction adds up all hits.
 
   .. literalinclude:: ../../snippets/example/170_random.cpp
     :language: cpp
