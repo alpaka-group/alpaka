@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "alpaka/rand/engine/philox/multiplyAndSplit64to32.hpp"
+#include "alpaka/rand/utility.hpp"
 
 #include <cstdint>
 #include <utility>
@@ -43,13 +43,13 @@ namespace alpaka::rand::engine::internal
         /// 1st Weyl sequence parameter, 32 bits
         static consteval std::uint32_t weyl32p0()
         {
-            return high32Bits(weyl64p0());
+            return rand::internal::high32Bits(weyl64p0());
         }
 
         /// 2nd Weyl sequence parameter, 32 bits
         static consteval std::uint32_t weyl32p1()
         {
-            return high32Bits(weyl64p1());
+            return rand::internal::high32Bits(weyl64p1());
         }
 
         /// First Philox S-box multiplier, applied to counter word 0 (Random123 PHILOX_M4x32_0)

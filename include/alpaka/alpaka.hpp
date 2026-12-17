@@ -60,6 +60,7 @@
 #include "alpaka/onHost/logger/logger.hpp"
 #include "alpaka/onHost/mem/stdContainer.hpp"
 #include "alpaka/rand/distribution/NormalReal.hpp"
+#include "alpaka/rand/distribution/UniformInt.hpp"
 #include "alpaka/rand/distribution/UniformReal.hpp"
 #include "alpaka/rand/engine/philox/philox.hpp"
 #include "alpaka/simd/math.hpp"
