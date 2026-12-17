@@ -39,7 +39,7 @@ Issues = "https://github.com/alpaka-group/alpaka/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-alpaka_bashi = ["spack2.env"]
+alpaka_bashi = ["spack.env"]
 
 [tool.ruff]
 line-length = 120
