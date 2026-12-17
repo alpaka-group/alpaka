@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 
@@ -304,12 +306,17 @@ TEMPLATE_LIST_TEST_CASE(
     auto expectedNormal = onHost::allocHostLike(normalBuffer);
     auto expectedHits = onHost::allocHostLike(hitBuffer);
 
+    // the floats are compared by their bits, -ffast-math lets the compiler assume that no value is NaN
+    constexpr float invalidFloat = std::numeric_limits<float>::quiet_NaN();
+    constexpr uint32_t invalidHit = std::numeric_limits<uint32_t>::max();
+    auto bits = [](float value) { return std::bit_cast<uint32_t>(value); };
+
     auto launch = [&](auto numThreads, auto& uniformOut, auto& normalOut, auto& hitsOut)
     {
         // invalidate the outputs, so an element a launch does not write can not keep a value of the previous launch
-        onHost::fill(queue, uniformBuffer, std::numeric_limits<float>::quiet_NaN());
-        onHost::fill(queue, normalBuffer, std::numeric_limits<float>::quiet_NaN());
-        onHost::fill(queue, hitBuffer, std::numeric_limits<uint32_t>::max());
+        onHost::fill(queue, uniformBuffer, invalidFloat);
+        onHost::fill(queue, normalBuffer, invalidFloat);
+        onHost::fill(queue, hitBuffer, invalidHit);
         onHost::ThreadSpec const threadSpec{numThreads, 1u, exec};
         queue.enqueue(threadSpec, KernelBundle{UniformRandomKernel{}, uniformBuffer, 77u});
         queue.enqueue(threadSpec, KernelBundle{NormalNoiseKernel{}, normalBuffer, 77u, 5.0f, 2.0f});
@@ -321,6 +328,13 @@ TEMPLATE_LIST_TEST_CASE(
     };
 
     launch(1u, expectedUniform, expectedNormal, expectedHits);
+    for(uint32_t i = 0; i < numElements; ++i)
+    {
+        INFO("reference element " << i);
+        CHECK(bits(expectedUniform[i]) != bits(invalidFloat));
+        CHECK(bits(expectedNormal[i]) != bits(invalidFloat));
+        CHECK(expectedHits[i] <= 1u);
+    }
 
     for(uint32_t numThreads : {2u, 3u, 7u, 16u})
     {
@@ -328,8 +342,8 @@ TEMPLATE_LIST_TEST_CASE(
         for(uint32_t i = 0; i < numElements; ++i)
         {
             INFO("threads " << numThreads << " element " << i);
-            CHECK(hostUniform[i] == expectedUniform[i]);
-            CHECK(hostNormal[i] == expectedNormal[i]);
+            CHECK(bits(hostUniform[i]) == bits(expectedUniform[i]));
+            CHECK(bits(hostNormal[i]) == bits(expectedNormal[i]));
             CHECK(hostHits[i] == expectedHits[i]);
         }
     }
