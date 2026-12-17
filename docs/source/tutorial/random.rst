@@ -9,7 +9,8 @@ Using Random Numbers in a Kernel
 
 To avoid correlations between the random numbers of different elements, each element should get its own deterministic engine state.
 Create the engine for each element with the base seed as the key and the element index as the subsequence, ``rand::engine::Philox4x32x10 engine(seed, idx)``.
-The numbers of an element then depend only on the seed and its index, not on the number of threads or on the accelerator, so a run on a CPU and a run on a GPU give the same numbers.
+An element's Philox random stream depends only on the seed and its index, so it is reproducible across thread counts and accelerators.
+Distributions that use floating-point math, such as the normal distribution, can produce slightly different samples on CPUs and GPUs.
 The unique engine state can then be used to generate as many random samples as needed from the chosen distribution.
 
 *alpaka* supports the following distributions:
