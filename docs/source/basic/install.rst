@@ -164,7 +164,8 @@ You can select different device specifications at CMake configuration time using
 .. code-block:: bash
 
     # NVIDIA CUDA DEVICE SPEC
-    cmake .. -DmyApp_DEVICE_SPEC="cuda:nvidiaGpu"
+    # -Dalpaka_DEP_CUDA=ON enables the CUDA api
+    cmake .. -DmyApp_DEVICE_SPEC="cuda:nvidiaGpu" -Dalpaka_DEP_CUDA=ON
     # build and run
     cmake --build . --parallel
     ./fetchContentExample
@@ -175,9 +176,9 @@ You can select different device specifications at CMake configuration time using
     
     - **api**: The parallel programming interface (``host``, ``cuda``, ``hip``, ``oneApi``)
     - **deviceKind**: The type of device (``cpu``, ``nvidiaGpu``, ``amdGpu``, ``intelGpu``)
-    
-    Available combinations are: ``host:cpu``, ``cuda:nvidiaGpu``, ``hip:amdGpu``, ``oneApi:cpu``, ``oneApi:intelGpu``, ``oneApi:nvidiaGpu``, ``oneApi:amdGpu``
-  
+    - Available combinations are: ``host:cpu``, ``cuda:nvidiaGpu``, ``hip:amdGpu``, ``oneApi:cpu``, ``oneApi:intelGpu``, ``oneApi:nvidiaGpu``, ``oneApi:amdGpu``
+    - Enabling APIs is documented here: :ref:`CMake Arguments <cmake_arguments>`
+
 .. warning::
     
     The CUDA, HIP, or Intel backends are only working if the CUDA SDK, HIP SDK, or OneAPI SDK are available respectively
