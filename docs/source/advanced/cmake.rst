@@ -91,6 +91,8 @@ CMake presets also offer the option of creating personal, user-specific configur
 
    Many IDEs like `Visual Studio Code <https://github.com/microsoft/vscode-cmake-tools/blob/main/docs/cmake-presets.md>`_ and `CLion <https://www.jetbrains.com/help/clion/cmake-presets.html>`_ support CMake presets.
 
+.. _cmake_arguments:
+
 Arguments
 ---------
 
