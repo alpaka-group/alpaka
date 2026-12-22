@@ -49,7 +49,7 @@ if [[ "$APCI_FAKE_SPACK" == "OFF" ]]; then
     spack_packages_repo_path=$(spack repo list | awk '$2 == "builtin" {print $NF}')
     spack_packages_repo_commit_hash=$(git -C "${spack_packages_repo_path}" rev-parse HEAD)
     if [[ "${APCI_SPACK_PACKAGES_REPO_HASH}" != "${spack_packages_repo_commit_hash}" ]]; then
-        script_warn "Update to spack package repository to git commit hash ${spack_packages_repo_commit_hash}"
+        script_warn "Update to spack package repository to git commit hash ${APCI_SPACK_PACKAGES_REPO_HASH}"
         spack repo update -c "${APCI_SPACK_PACKAGES_REPO_HASH}" builtin
     fi
 
