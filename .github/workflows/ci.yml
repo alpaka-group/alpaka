@@ -16,6 +16,7 @@ concurrency:
 env:
   alpaka_cmake_flags: "-Dalpaka_COMPILE_PEDANTIC=ON -Dalpaka_DOCS=ON -Dalpaka_TESTS=ON -Dalpaka_BENCHMARKS=ON -Dalpaka_EXAMPLES=ON -Dalpaka_HEADERCHECKS=ON -Dalpaka_LOG=dynamic -Dalpaka_FAST_MATH=OFF"
   APCI_ALPAKA_ROOT: ${{ github.workspace }}
+  APCI_FAKE_SPACK: ON
 
 jobs:
   pre-commit:
@@ -48,9 +49,9 @@ jobs:
           - { compiler: gcc, version: "14", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env : {APCI_DEVICE_COMPILER: gcc@14, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0",
-              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON, APCI_FAKE_SPACK: ON} }
+              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0" , simd: "EMULATION", hwloc: "no",
-              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.25.2, APCI_RUN_CTEST: ON, APCI_FAKE_SPACK: ON} }
+              env : {APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE : 3.25.2, APCI_RUN_CTEST: ON} }
           # clang host compiler
           - { compiler: clang, version: "17", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env : {APCI_DEVICE_COMPILER : clang@17, APCI_CMAKE : 3.28.3, APCI_RUN_CTEST: ON} }
