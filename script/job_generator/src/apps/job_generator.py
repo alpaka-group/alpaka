@@ -15,7 +15,7 @@ import termcolor
 
 import alpaka_bashi
 from alpaka_bashi.globals import CI_PIPELINE_COMPILE_ONLY_VER, CI_PIPELINE_NAME_MAPPING, CI_PIPELINE_RUNTIME_CPU_VER
-from alpaka_bashi.versions import get_spack_alias
+from alpaka_bashi.versions import ALPAKA_SPACK_PACKAGE_REGISTRY_HASH, get_spack_alias
 
 
 def get_args() -> argparse.Namespace:
@@ -119,12 +119,7 @@ def get_spack_package_repository_sha(args: argparse.Namespace) -> str:
     if "APCI_SPACK_PACKAGES_REPO_HASH" in os.environ:
         return os.environ["APCI_SPACK_PACKAGES_REPO_HASH"]
 
-    if "CI" in os.environ:
-        raise RuntimeError(
-            "CI variable is defined, but no spack package repository sha was set. "
-            "Neither via CLI argument --spack-package-repo-sha nor environment variable APCI_SPACK_PACKAGES_REPO_HASH."
-        )
-    return ""
+    return ALPAKA_SPACK_PACKAGE_REGISTRY_HASH
 
 
 def get_missing_cached_spack_packages(combination_list: bashi.CombinationList) -> bashi.SpackBuilder:

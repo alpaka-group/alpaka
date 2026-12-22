@@ -16,6 +16,7 @@ concurrency:
 env:
   alpaka_cmake_flags: "-Dalpaka_COMPILE_PEDANTIC=ON -Dalpaka_DOCS=ON -Dalpaka_TESTS=ON -Dalpaka_BENCHMARKS=ON -Dalpaka_EXAMPLES=ON -Dalpaka_HEADERCHECKS=ON -Dalpaka_LOG=dynamic -Dalpaka_FAST_MATH=OFF"
   APCI_ALPAKA_ROOT: ${{ github.workspace }}
+  APCI_FAKE_SPACK: ON
 
 jobs:
   pre-commit:
@@ -156,8 +157,10 @@ jobs:
 
       # Install base dependencies
       - name: Install base dependencies
-        run: |
-          "${APCI_ALPAKA_ROOT}/script/ci/install/basic.sh"
+        run: "${APCI_ALPAKA_ROOT}/script/ci/install/basic.sh"
+
+      - name: Install Spack
+        run: "${APCI_ALPAKA_ROOT}/script/ci/install/spack.sh"
 
       - name: Install CMake
         run: "${APCI_ALPAKA_ROOT}/script/ci/install/cmake.sh"
