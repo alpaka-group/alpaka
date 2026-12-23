@@ -66,6 +66,25 @@ namespace
             warpCheck(success, onAcc::warp::all(acc, lane == castIdx ? 0 : 1) == expected);
         }
     };
+
+    /** Lane 0 does not take part in the votes.
+     *
+     * A result computed from the bit masks of the warp must not depend on the bit of lane 0.
+     */
+    struct AllWithoutFirstLaneKernel
+    {
+        ALPAKA_FN_ACC void operator()(auto const& acc, concepts::IMdSpan<bool> auto success, std::uint32_t idx) const
+        {
+            auto const lane = static_cast<std::uint32_t>(onAcc::warp::getLaneIdx(acc));
+            if(lane == 0u)
+                return;
+
+            warpCheck(success, !onAcc::warp::all(acc, 0));
+            warpCheck(success, onAcc::warp::all(acc, 42));
+            // Only the false vote of an active lane is taken into account.
+            warpCheck(success, onAcc::warp::all(acc, lane == idx ? 0 : 1) == (idx == 0u));
+        }
+    };
 } // namespace
 
 TEMPLATE_LIST_TEST_CASE("warp all vote honours only active lanes", "[warp][all]", WarpTestBackends)
@@ -93,6 +112,8 @@ TEMPLATE_LIST_TEST_CASE("warp all vote honours only active lanes", "[warp][all]"
         onHost::memset(queue, successDev, static_cast<std::uint8_t>(true));
         queue.enqueue(frame, KernelBundle{AllMultiThreadKernel{}, successDev, idx});
         queue.enqueue(frameMd, KernelBundle{AllMultiThreadKernel{}, successDev, idx});
+        queue.enqueue(frame, KernelBundle{AllWithoutFirstLaneKernel{}, successDev, idx});
+        queue.enqueue(frameMd, KernelBundle{AllWithoutFirstLaneKernel{}, successDev, idx});
         onHost::memcpy(queue, successHost, successDev);
         onHost::wait(queue);
         INFO("idx=" << idx);

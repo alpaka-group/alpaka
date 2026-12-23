@@ -104,7 +104,7 @@ namespace alpaka::onAcc::warp::internal
                 using ReturnType = std::conditional_t<warpSize <= 32, uint32_t, uint64_t>;
                 ReturnType predicateMask;
                 sgMask.extract_bits(predicateMask, 0u);
-                return activeMask & predicateMask == activeMask;
+                return (activeMask & predicateMask) == activeMask;
             }
             else
             {
