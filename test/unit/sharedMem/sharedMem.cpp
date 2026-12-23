@@ -8,8 +8,10 @@
 #include <alpakaTest/testMacros.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -424,17 +426,23 @@ namespace
 
 TEST_CASE("host block shared storage is unchanged by a failed allocation", "[SharedMem]")
 {
-    using Big = std::array<uint8_t, 128u * 1024u>;
+    constexpr uint32_t maxBytes = ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB * 1024u;
+    // passes the sharedMemPerBlockBytes check but does not fit behind the chunks allocated before
+    using Big = std::array<uint8_t, maxBytes>;
 
-    // reference: two variables without a failed allocation in between
+    // reference: the same allocations without failed allocations in between
     auto reference = std::make_unique<PatternFilledHostSharedStorage>();
     auto& refFirst = reference->get().allocVar<uint32_t, 1>();
+    reference->get().allocDynamic<uint8_t, 5>(maxBytes / 2u);
     auto& refSecond = reference->get().allocVar<uint32_t, 3>();
     auto const refDistance = reinterpret_cast<uint8_t*>(&refSecond) - reinterpret_cast<uint8_t*>(&refFirst);
 
     auto storage = std::make_unique<PatternFilledHostSharedStorage>();
     auto& first = storage->get().allocVar<uint32_t, 1>();
-    CHECK_THROWS_AS((storage->get().allocVar<Big, 2>()), std::runtime_error);
+    storage->get().allocDynamic<uint8_t, 5>(maxBytes / 2u);
+    CHECK_THROWS_WITH(
+        (storage->get().allocVar<Big, 2>()),
+        Catch::Matchers::ContainsSubstring("does not fit into the remaining"));
     CHECK_THROWS_AS((storage->get().allocDynamic<uint8_t, 4>(0xffff'fff0u)), std::runtime_error);
     auto& second = storage->get().allocVar<uint32_t, 3>();
     auto const distance = reinterpret_cast<uint8_t*>(&second) - reinterpret_cast<uint8_t*>(&first);
@@ -443,6 +451,24 @@ TEST_CASE("host block shared storage is unchanged by a failed allocation", "[Sha
     // the lookup walks the meta data chain and must find both variables
     CHECK(&storage->get().allocVar<uint32_t, 1>() == &first);
     CHECK(&storage->get().allocVar<uint32_t, 3>() == &second);
+}
+
+namespace
+{
+    struct alignas(64) CacheLineAligned
+    {
+        uint8_t data[64];
+    };
+} // namespace
+
+TEST_CASE("host block shared storage provides sharedMemPerBlockBytes for over-aligned types", "[SharedMem]")
+{
+    auto storage = std::make_unique<PatternFilledHostSharedStorage>();
+    uint32_t const maxBytes = ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB * 1024u;
+
+    CacheLineAligned* ptr = nullptr;
+    CHECK_NOTHROW(ptr = storage->get().allocDynamic<CacheLineAligned, 1>(maxBytes));
+    CHECK(reinterpret_cast<std::uintptr_t>(ptr) % alignof(CacheLineAligned) == 0u);
 }
 
 TEST_CASE("host block shared storage rejects requests above sharedMemPerBlockBytes", "[SharedMem]")

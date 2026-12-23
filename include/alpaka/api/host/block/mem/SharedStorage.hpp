@@ -151,12 +151,13 @@ namespace alpaka::onAcc::cpu::detail
         auto checkedVarChunkEnd(uint32_t byteOffset, std::size_t numBytes) const -> std::uint32_t
         {
             // byteOffset never exceeds storageBytes, reject large requests before the addition can wrap
-            std::size_t const end = numBytes > storageBytes - byteOffset ? std::size_t{storageBytes} + 1u
-                                                                         : varChunkEnd<T>(byteOffset, numBytes);
-            if(end > storageBytes)
+            bool const sizeFits = numBytes <= storageBytes - byteOffset;
+            std::size_t const end = sizeFits ? varChunkEnd<T>(byteOffset, numBytes) : std::size_t{0u};
+            if(!sizeFits || end > storageBytes)
                 throw std::runtime_error(
-                    "CPU block shared memory exhausted: " + std::to_string(end) + " bytes required, "
-                    + std::to_string(storageBytes) + " bytes available (sharedMemPerBlockBytes is "
+                    "CPU block shared memory exhausted: a chunk of " + std::to_string(numBytes) + " bytes (alignment "
+                    + std::to_string(std::max(T_minDataAlignBytes, alignof(T))) + ") does not fit into the remaining "
+                    + std::to_string(storageBytes - byteOffset) + " bytes of the storage (sharedMemPerBlockBytes is "
                     + std::to_string(totalSharedBytes) + ")");
             return static_cast<std::uint32_t>(end);
         }
@@ -168,13 +169,19 @@ namespace alpaka::onAcc::cpu::detail
         //! Alignment of the backing storage, at least the alignment of the meta data headers.
         static constexpr std::size_t storageAlignment = std::max(T_minDataAlignBytes, alignof(std::max_align_t));
 
+        //! Largest chunk alignment covered by the storage reserve.
+        //!
+        //! Chunks of types with a larger alignment are still supported but can not use the full
+        //! sharedMemPerBlockBytes.
+        static constexpr std::size_t reservedAlignment = std::max(storageAlignment, std::size_t{128u});
+
         //! Size of the backing storage.
         //!
         //! Each chunk is preceded by a meta data header and alignment padding. Reserve room for the header and the
-        //! padding of one chunk so that a kernel can use the full sharedMemPerBlockBytes, e.g. as dynamic shared
-        //! memory, as it can on GPU devices.
+        //! padding of one chunk with an alignment up to reservedAlignment so that a kernel can use the full
+        //! sharedMemPerBlockBytes, e.g. as dynamic shared memory, as it can on GPU devices.
         static constexpr std::uint32_t storageBytes
-            = totalSharedBytes + static_cast<std::uint32_t>(sizeof(MetaData) + storageAlignment);
+            = totalSharedBytes + static_cast<std::uint32_t>(sizeof(MetaData) + reservedAlignment);
         //! Memory layout
         //! |Header|Padding|Variable|Padding|Header|....uninitialized Data ....
         //! Size of padding can be zero if data after padding is already aligned.
