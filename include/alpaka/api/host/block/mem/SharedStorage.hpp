@@ -45,31 +45,13 @@ namespace alpaka::onAcc::cpu::detail
         template<typename T>
         void alloc(size_t id) const
         {
-            // Add meta data chunk in front of the user data
-            m_allocdBytes = checkedVarChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
-            auto* meta = getLatestVarPtr<MetaData>();
-
-            // Allocate variable
-            m_allocdBytes = checkedVarChunkEnd<T>(m_allocdBytes, sizeof(T));
-
-            // Update meta data with id and offset for the allocated variable.
-            meta->id = id;
-            meta->offset = m_allocdBytes;
+            allocChunk<T>(id, sizeof(T));
         }
 
         template<typename T>
         void allocDynamic(size_t id, uint32_t numBytes) const
         {
-            // Add meta data chunk in front of the user data
-            m_allocdBytes = checkedVarChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
-            auto* meta = getLatestVarPtr<MetaData>();
-
-            // Allocate variable
-            m_allocdBytes = checkedVarChunkEnd<T>(m_allocdBytes, numBytes);
-
-            // Update meta data with id and offset for the allocated variable.
-            meta->id = id;
-            meta->offset = m_allocdBytes;
+            allocChunk<T>(id, numBytes);
         }
 
         //! Give the pointer to an exiting variable
@@ -137,6 +119,30 @@ namespace alpaka::onAcc::cpu::detail
             return newPtrAdress - reinterpret_cast<std::size_t>(data());
         }
 
+        //! Allocate a meta data header followed by a data chunk of numBytes.
+        //!
+        //! The state is only changed if the allocation succeeds, a failed allocation leaves the meta data chain
+        //! unchanged.
+        template<typename T>
+        void allocChunk(size_t id, std::size_t numBytes) const
+        {
+            if(numBytes > totalSharedBytes)
+                throw std::runtime_error(
+                    "CPU block shared memory request of " + std::to_string(numBytes)
+                    + " bytes exceeds sharedMemPerBlockBytes (" + std::to_string(totalSharedBytes) + ")");
+
+            // Add meta data chunk in front of the user data
+            std::uint32_t const metaDataEnd = checkedVarChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
+            // Allocate variable
+            std::uint32_t const dataEnd = checkedVarChunkEnd<T>(metaDataEnd, numBytes);
+
+            // Update meta data with id and offset for the allocated variable.
+            auto* meta = reinterpret_cast<MetaData*>(data() + metaDataEnd - sizeof(MetaData));
+            meta->id = id;
+            meta->offset = dataEnd;
+            m_allocdBytes = dataEnd;
+        }
+
         //! Same as varChunkEnd() but fails if the chunk does not fit into the storage.
         //!
         //! The check is not an assert: with NDEBUG an overflow would silently write past the end of m_data, which
@@ -144,7 +150,9 @@ namespace alpaka::onAcc::cpu::detail
         template<typename T>
         auto checkedVarChunkEnd(uint32_t byteOffset, std::size_t numBytes) const -> std::uint32_t
         {
-            std::size_t const end = varChunkEnd<T>(byteOffset, numBytes);
+            // byteOffset never exceeds storageBytes, reject large requests before the addition can wrap
+            std::size_t const end = numBytes > storageBytes - byteOffset ? std::size_t{storageBytes} + 1u
+                                                                         : varChunkEnd<T>(byteOffset, numBytes);
             if(end > storageBytes)
                 throw std::runtime_error(
                     "CPU block shared memory exhausted: " + std::to_string(end) + " bytes required, "
