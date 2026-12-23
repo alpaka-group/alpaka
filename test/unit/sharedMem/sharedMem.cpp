@@ -309,3 +309,66 @@ TEMPLATE_LIST_TEST_CASE("test shared memory index type", "[sharedMem]", TestApis
     testIndexType<int>(queue, exec, "int");
     testIndexType<size_t>(queue, exec, "size_t");
 }
+
+struct DynSharedMemFullSize
+{
+    uint32_t dynSharedMemBytes;
+
+    template<typename T>
+    ALPAKA_FN_ACC void operator()(T const& acc, auto result) const
+    {
+        auto* dyn = getDynSharedMem<uint32_t>(acc);
+        uint32_t const numElements = dynSharedMemBytes / static_cast<uint32_t>(sizeof(uint32_t));
+
+        for([[maybe_unused]] auto idx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{1u}))
+        {
+            for(uint32_t i = 0; i < numElements; ++i)
+                dyn[i] = i;
+            bool ok = true;
+            for(uint32_t i = 0; i < numElements; ++i)
+                ok = ok && dyn[i] == i;
+            result[0] = ok;
+        }
+    }
+};
+
+TEMPLATE_LIST_TEST_CASE("block shared dynamic memory can use sharedMemPerBlockBytes", "[SharedMem]", TestApis)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    onHost::Queue queue = device.makeQueue();
+    uint32_t const maxBytes = device.getDeviceProperties().sharedMemPerBlockBytes;
+
+    auto dResult = onHost::alloc<bool>(device, Vec{1u});
+    auto hResult = onHost::allocHostLike(dResult);
+    onHost::memset(queue, dResult, static_cast<uint8_t>(false));
+
+    queue.enqueue(onHost::FrameSpec{Vec{1u}, Vec{1u}, exec}, KernelBundle{DynSharedMemFullSize{maxBytes}, dResult});
+    alpaka::onHost::memcpy(queue, hResult, dResult);
+    alpaka::onHost::wait(queue);
+
+    CHECK(hResult[0] == true);
+}
+
+TEMPLATE_LIST_TEST_CASE("block shared memory overflow is reported on host", "[SharedMem]", TestApis)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    if constexpr(ALPAKA_TYPEOF(alpaka::getApi(device)){} == api::host)
+    {
+        auto queue = device.makeQueue(queueKind::blocking);
+        uint32_t const maxBytes = device.getDeviceProperties().sharedMemPerBlockBytes;
+        auto dResult = onHost::alloc<bool>(device, Vec{1u});
+
+        // more than the device provides must fail instead of writing past the block shared storage
+        CHECK_THROWS_AS(
+            queue.enqueue(
+                onHost::FrameSpec{Vec{1u}, Vec{1u}, exec},
+                KernelBundle{DynSharedMemFullSize{maxBytes + 1024u}, dResult}),
+            std::runtime_error);
+    }
+}
