@@ -13,12 +13,136 @@
 #include <cmath>
 #include <complex>
 #include <iostream>
+#include <limits>
 #include <type_traits>
 
 namespace alpaka::math
 {
     namespace internal
     {
+        namespace detail
+        {
+            //! Real part of (a + ib) / (c + id) in Smith's algorithm, for |d| <= |c|, r = d / c and den = c + d * r.
+            //!
+            //! When b * r underflows to zero, b / den is formed first so that a representable contribution is not
+            //! lost.
+            template<typename T>
+            constexpr T complexDivideReal(T const& a, T const& b, T const& c, T const& d, T const& r, T const& den)
+            {
+                if(r != T{0})
+                {
+                    T const br = b * r;
+                    if(br != T{0})
+                        return (a + br) / den;
+                    return a / den + (b / den) * r;
+                }
+                return (a + d * (b / c)) / den;
+            }
+
+            //! Divide (a + ib) by (c + id) and write the result to the output parameters.
+            //!
+            //! Smith's algorithm with the power-of-two prescaling of Baudin and Smith, "A Robust Complex Division in
+            //! Scilab" (2012). The naive formula (ac + bd) / (c^2 + d^2) returns NaN or 0 already for |c|, |d| >
+            //! sqrt(max(T)). The prescaling keeps the intermediate values in range for operands close to max(T) and
+            //! for subnormal operands, and it does not need a library call, so the function works on all backends.
+            template<typename T>
+            constexpr void complexDivide(T a, T b, T c, T d, T& real, T& imag)
+            {
+                constexpr T overflowLimit = std::numeric_limits<T>::max() / T{2};
+                constexpr T eps = std::numeric_limits<T>::epsilon();
+                constexpr T underflowLimit = std::numeric_limits<T>::min() * T{2} / eps;
+                constexpr T up = T{2} / (eps * eps);
+
+                // A zero divisor gives NaN components, like the previous implementation.
+                if(c == T{0} && d == T{0})
+                {
+                    real = std::numeric_limits<T>::quiet_NaN();
+                    imag = std::numeric_limits<T>::quiet_NaN();
+                    return;
+                }
+                // For a real or imaginary divisor the components can be divided directly. The prescaling below could
+                // flush a subnormal numerator component that is exact here.
+                if(d == T{0})
+                {
+                    real = a / c;
+                    imag = b / c;
+                    return;
+                }
+                if(c == T{0})
+                {
+                    real = b / d;
+                    imag = -a / d;
+                    return;
+                }
+
+                T const absA = a < T{0} ? -a : a;
+                T const absB = b < T{0} ? -b : b;
+                T const absC = c < T{0} ? -c : c;
+                T const absD = d < T{0} ? -d : d;
+                T maxAB = absA > absB ? absA : absB;
+                T maxCD = absC > absD ? absC : absD;
+
+                // all factors are powers of two, so the scaling is exact
+                T scale = T{1};
+                if(maxAB >= overflowLimit)
+                {
+                    a *= T{0.5};
+                    b *= T{0.5};
+                    maxAB *= T{0.5};
+                    scale *= T{2};
+                }
+                if(maxCD >= overflowLimit)
+                {
+                    c *= T{0.5};
+                    d *= T{0.5};
+                    maxCD *= T{0.5};
+                    scale *= T{0.5};
+                }
+                if(maxAB <= underflowLimit)
+                {
+                    a *= up;
+                    b *= up;
+                    maxAB *= up;
+                    scale /= up;
+                }
+                if(maxCD <= underflowLimit)
+                {
+                    c *= up;
+                    d *= up;
+                    maxCD *= up;
+                    scale *= up;
+                }
+                // A small divisor amplifies the rounding error of subnormal intermediate products. Scaling all four
+                // operands by the same factor does not change the quotient and moves these products into the normal
+                // range.
+                if(maxCD < T{1} && maxAB < overflowLimit / up)
+                {
+                    a *= up;
+                    b *= up;
+                    c *= up;
+                    d *= up;
+                }
+
+                if(absD <= absC)
+                {
+                    T const r = d / c;
+                    T const den = c + d * r;
+                    real = complexDivideReal(a, b, c, d, r, den);
+                    imag = complexDivideReal(b, -a, c, d, r, den);
+                }
+                else
+                {
+                    // (a + ib) / (c + id) is the complex conjugate of (b + ia) / (d + ic)
+                    T const r = c / d;
+                    T const den = d + c * r;
+                    real = complexDivideReal(b, a, d, c, r, den);
+                    imag = -complexDivideReal(a, -b, d, c, r, den);
+                }
+                real *= scale;
+                imag *= scale;
+            }
+        } // namespace detail
+
         //! Implementation of a complex number usable on host and device.
         //!
         //! It follows the layout of std::complex and so array-oriented access.
@@ -164,10 +288,20 @@ namespace alpaka::math
             template<typename U>
             constexpr Complex& operator/=(Complex<U> const& other)
             {
-                return *this *= Complex{
-                           static_cast<T>(other.real() / (other.real() * other.real() + other.imag() * other.imag())),
-                           static_cast<T>(
-                               -other.imag() / (other.real() * other.real() + other.imag() * other.imag()))};
+                // divide in the common type, so that a divisor out of the range of T is not narrowed first
+                using V = std::common_type_t<T, U>;
+                V newReal{};
+                V newImag{};
+                detail::complexDivide(
+                    static_cast<V>(m_real),
+                    static_cast<V>(m_imag),
+                    static_cast<V>(other.real()),
+                    static_cast<V>(other.imag()),
+                    newReal,
+                    newImag);
+                m_real = static_cast<T>(newReal);
+                m_imag = static_cast<T>(newImag);
+                return *this;
             }
 
         private:
@@ -265,11 +399,10 @@ namespace alpaka::math
         template<typename T>
         constexpr Complex<T> operator/(Complex<T> const& lhs, Complex<T> const& rhs)
         {
-            return Complex<T>{
-                (lhs.real() * rhs.real() + lhs.imag() * rhs.imag())
-                    / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag()),
-                (lhs.imag() * rhs.real() - lhs.real() * rhs.imag())
-                    / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag())};
+            T real{};
+            T imag{};
+            detail::complexDivide(lhs.real(), lhs.imag(), rhs.real(), rhs.imag(), real, imag);
+            return Complex<T>{real, imag};
         }
 
         //! Division of complex and a real number
@@ -283,9 +416,10 @@ namespace alpaka::math
         template<typename T>
         constexpr Complex<T> operator/(T const& lhs, Complex<T> const& rhs)
         {
-            return Complex<T>{
-                lhs * rhs.real() / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag()),
-                -lhs * rhs.imag() / (rhs.real() * rhs.real() + rhs.imag() * rhs.imag())};
+            T real{};
+            T imag{};
+            detail::complexDivide(lhs, T{0}, rhs.real(), rhs.imag(), real, imag);
+            return Complex<T>{real, imag};
         }
 
         //! Equality of two complex numbers
