@@ -11,7 +11,7 @@ Each data element should get its own deterministic engine state, so that the ran
 The constructor ``Philox4x32x10(seed, subsequence, offset)`` provides this without changing the seed:
 
 - ``seed`` selects the random number sequence and is the same for all elements.
-- ``subsequence`` selects one of 2\ :sup:`64` non-overlapping parts of this sequence. Each part contains 2\ :sup:`64` numbers.
+- ``subsequence`` selects one of 2\ :sup:`64` non-overlapping parts of this sequence. Each part contains 2\ :sup:`66` numbers (2\ :sup:`64` blocks of four).
 - ``offset`` skips numbers from the start of the subsequence.
 
 The examples on this page use the index of the data element as ``subsequence``.
