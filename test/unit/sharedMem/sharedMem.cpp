@@ -8,7 +8,14 @@
 #include <alpakaTest/testMacros.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <new>
+#include <stdexcept>
 #include <type_traits>
 
 using namespace alpaka;
@@ -308,4 +315,167 @@ TEMPLATE_LIST_TEST_CASE("test shared memory index type", "[sharedMem]", TestApis
     testIndexType<int64_t>(queue, exec, "int64_t");
     testIndexType<int>(queue, exec, "int");
     testIndexType<size_t>(queue, exec, "size_t");
+}
+
+struct DynSharedMemFullSize
+{
+    uint32_t dynSharedMemBytes;
+
+    template<typename T>
+    ALPAKA_FN_ACC void operator()(T const& acc, auto result) const
+    {
+        auto* dyn = getDynSharedMem<uint32_t>(acc);
+        uint32_t const numElements = dynSharedMemBytes / static_cast<uint32_t>(sizeof(uint32_t));
+
+        for([[maybe_unused]] auto idx : onAcc::makeIdxMap(acc, onAcc::worker::threadsInBlock, IdxRange{1u}))
+        {
+            for(uint32_t i = 0; i < numElements; ++i)
+                dyn[i] = i;
+            bool ok = true;
+            for(uint32_t i = 0; i < numElements; ++i)
+                ok = ok && dyn[i] == i;
+            result[0] = ok;
+        }
+    }
+};
+
+TEMPLATE_LIST_TEST_CASE("block shared dynamic memory can use sharedMemPerBlockBytes", "[SharedMem]", TestApis)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    onHost::Queue queue = device.makeQueue();
+    uint32_t const maxBytes = device.getDeviceProperties().sharedMemPerBlockBytes;
+
+    auto dResult = onHost::alloc<bool>(device, Vec{1u});
+    auto hResult = onHost::allocHostLike(dResult);
+    onHost::memset(queue, dResult, static_cast<uint8_t>(false));
+
+    queue.enqueue(onHost::FrameSpec{Vec{1u}, Vec{1u}, exec}, KernelBundle{DynSharedMemFullSize{maxBytes}, dResult});
+    alpaka::onHost::memcpy(queue, hResult, dResult);
+    alpaka::onHost::wait(queue);
+
+    CHECK(hResult[0] == true);
+}
+
+TEMPLATE_LIST_TEST_CASE("block shared memory overflow is reported on host", "[SharedMem]", TestApis)
+{
+    auto deviceExec = test::getDeviceExecutorOrSkipTest(TestType::makeDict());
+    onHost::Device device = test::getDevice(deviceExec);
+    concepts::Executor auto exec = test::getExecutor(deviceExec);
+
+    /* Only the serial executor runs the kernel outside of a parallel region and passes the exception to the caller
+     * of a blocking queue. An exception thrown inside an OpenMP region terminates the program.
+     */
+    if constexpr(std::is_same_v<ALPAKA_TYPEOF(exec), ALPAKA_TYPEOF(exec::cpuSerial)>)
+    {
+        auto queue = device.makeQueue(queueKind::blocking);
+        uint32_t const maxBytes = device.getDeviceProperties().sharedMemPerBlockBytes;
+        auto dResult = onHost::alloc<bool>(device, Vec{1u});
+
+        // more than the device provides must fail instead of writing past the block shared storage
+        for(uint32_t extraBytes : {4u, 1024u})
+        {
+            CHECK_THROWS_AS(
+                queue.enqueue(
+                    onHost::FrameSpec{Vec{1u}, Vec{1u}, exec},
+                    KernelBundle{DynSharedMemFullSize{maxBytes + extraBytes}, dResult}),
+                std::runtime_error);
+        }
+    }
+    else
+        alpaka::unused(device, exec);
+}
+
+namespace
+{
+    /** Host block shared storage placed in memory filled with a byte pattern
+     *
+     * The storage is not initialized by its constructor, the pattern makes the content of not committed meta data
+     * headers deterministic.
+     */
+    struct PatternFilledHostSharedStorage
+    {
+        using Storage = onAcc::cpu::SingleThreadStaticShared<16u>;
+
+        PatternFilledHostSharedStorage()
+        {
+            std::memset(m_buffer, 0xff, sizeof(m_buffer));
+            m_storage = new(m_buffer) Storage; // default initialization keeps the pattern
+        }
+
+        ~PatternFilledHostSharedStorage()
+        {
+            m_storage->~Storage();
+        }
+
+        PatternFilledHostSharedStorage(PatternFilledHostSharedStorage const&) = delete;
+        PatternFilledHostSharedStorage& operator=(PatternFilledHostSharedStorage const&) = delete;
+
+        Storage& get()
+        {
+            return *m_storage;
+        }
+
+    private:
+        alignas(Storage) unsigned char m_buffer[sizeof(Storage)];
+        Storage* m_storage = nullptr;
+    };
+} // namespace
+
+TEST_CASE("host block shared storage is unchanged by a failed allocation", "[SharedMem]")
+{
+    constexpr uint32_t maxBytes = ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB * 1024u;
+    // passes the sharedMemPerBlockBytes check but does not fit behind the chunks allocated before
+    using Big = std::array<uint8_t, maxBytes>;
+
+    // reference: the same allocations without failed allocations in between
+    auto reference = std::make_unique<PatternFilledHostSharedStorage>();
+    auto& refFirst = reference->get().allocVar<uint32_t, 1>();
+    reference->get().allocDynamic<uint8_t, 5>(maxBytes / 2u);
+    auto& refSecond = reference->get().allocVar<uint32_t, 3>();
+    auto const refDistance = reinterpret_cast<uint8_t*>(&refSecond) - reinterpret_cast<uint8_t*>(&refFirst);
+
+    auto storage = std::make_unique<PatternFilledHostSharedStorage>();
+    auto& first = storage->get().allocVar<uint32_t, 1>();
+    storage->get().allocDynamic<uint8_t, 5>(maxBytes / 2u);
+    CHECK_THROWS_WITH(
+        (storage->get().allocVar<Big, 2>()),
+        Catch::Matchers::ContainsSubstring("does not fit into the remaining"));
+    CHECK_THROWS_AS((storage->get().allocDynamic<uint8_t, 4>(0xffff'fff0u)), std::runtime_error);
+    auto& second = storage->get().allocVar<uint32_t, 3>();
+    auto const distance = reinterpret_cast<uint8_t*>(&second) - reinterpret_cast<uint8_t*>(&first);
+
+    CHECK(distance == refDistance);
+    // the lookup walks the meta data chain and must find both variables
+    CHECK(&storage->get().allocVar<uint32_t, 1>() == &first);
+    CHECK(&storage->get().allocVar<uint32_t, 3>() == &second);
+}
+
+namespace
+{
+    struct alignas(64) CacheLineAligned
+    {
+        uint8_t data[64];
+    };
+} // namespace
+
+TEST_CASE("host block shared storage provides sharedMemPerBlockBytes for over-aligned types", "[SharedMem]")
+{
+    auto storage = std::make_unique<PatternFilledHostSharedStorage>();
+    uint32_t const maxBytes = ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB * 1024u;
+
+    CacheLineAligned* ptr = nullptr;
+    CHECK_NOTHROW(ptr = storage->get().allocDynamic<CacheLineAligned, 1>(maxBytes));
+    CHECK(reinterpret_cast<std::uintptr_t>(ptr) % alignof(CacheLineAligned) == 0u);
+}
+
+TEST_CASE("host block shared storage rejects requests above sharedMemPerBlockBytes", "[SharedMem]")
+{
+    auto storage = std::make_unique<PatternFilledHostSharedStorage>();
+    uint32_t const maxBytes = ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB * 1024u;
+
+    CHECK_THROWS_AS((storage->get().allocDynamic<uint8_t, 1>(maxBytes + 4u)), std::runtime_error);
+    CHECK(storage->get().allocDynamic<uint8_t, 2>(maxBytes) != nullptr);
 }

@@ -8,9 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 
 #ifndef ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB
@@ -42,35 +45,13 @@ namespace alpaka::onAcc::cpu::detail
         template<typename T>
         void alloc(size_t id) const
         {
-            // Add meta data chunk in front of the user data
-            m_allocdBytes = varChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
-            ALPAKA_ASSERT_ACC(m_allocdBytes <= totalSharedBytes);
-            auto* meta = getLatestVarPtr<MetaData>();
-
-            // Allocate variable
-            m_allocdBytes = varChunkEnd<T>(m_allocdBytes, sizeof(T));
-            ALPAKA_ASSERT_ACC(m_allocdBytes <= totalSharedBytes);
-
-            // Update meta data with id and offset for the allocated variable.
-            meta->id = id;
-            meta->offset = m_allocdBytes;
+            allocChunk<T>(id, sizeof(T));
         }
 
         template<typename T>
         void allocDynamic(size_t id, uint32_t numBytes) const
         {
-            // Add meta data chunk in front of the user data
-            m_allocdBytes = varChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
-            ALPAKA_ASSERT_ACC(m_allocdBytes <= totalSharedBytes);
-            auto* meta = getLatestVarPtr<MetaData>();
-
-            // Allocate variable
-            m_allocdBytes = varChunkEnd<T>(m_allocdBytes, numBytes);
-            ALPAKA_ASSERT_ACC(m_allocdBytes <= totalSharedBytes);
-
-            // Update meta data with id and offset for the allocated variable.
-            meta->id = id;
-            meta->offset = m_allocdBytes;
+            allocChunk<T>(id, numBytes);
         }
 
         //! Give the pointer to an exiting variable
@@ -130,20 +111,81 @@ namespace alpaka::onAcc::cpu::detail
         //! \param numBytes Number of bytes to allocate, should be at least sizeof(T).
         //! \result Byte offset to the end of the data chunk, relative to m_mem..
         template<typename T>
-        auto varChunkEnd(uint32_t byteOffset, uint32_t numBytes) const -> std::uint32_t
+        auto varChunkEnd(uint32_t byteOffset, std::size_t numBytes) const -> std::size_t
         {
             auto const ptr = reinterpret_cast<std::size_t>(data() + byteOffset);
             constexpr size_t align = std::max(T_minDataAlignBytes, alignof(T));
             std::size_t const newPtrAdress = ((ptr + align - 1u) / align) * align + numBytes;
-            return static_cast<uint32_t>(newPtrAdress - reinterpret_cast<std::size_t>(data()));
+            return newPtrAdress - reinterpret_cast<std::size_t>(data());
         }
 
+        //! Allocate a meta data header followed by a data chunk of numBytes.
+        //!
+        //! The state is only changed if the allocation succeeds, a failed allocation leaves the meta data chain
+        //! unchanged.
+        template<typename T>
+        void allocChunk(size_t id, std::size_t numBytes) const
+        {
+            if(numBytes > totalSharedBytes)
+                throw std::runtime_error(
+                    "CPU block shared memory request of " + std::to_string(numBytes)
+                    + " bytes exceeds sharedMemPerBlockBytes (" + std::to_string(totalSharedBytes) + ")");
+
+            // Add meta data chunk in front of the user data
+            std::uint32_t const metaDataEnd = checkedVarChunkEnd<MetaData>(m_allocdBytes, sizeof(MetaData));
+            // Allocate variable
+            std::uint32_t const dataEnd = checkedVarChunkEnd<T>(metaDataEnd, numBytes);
+
+            // Update meta data with id and offset for the allocated variable.
+            auto* meta = reinterpret_cast<MetaData*>(data() + metaDataEnd - sizeof(MetaData));
+            meta->id = id;
+            meta->offset = dataEnd;
+            m_allocdBytes = dataEnd;
+        }
+
+        //! Same as varChunkEnd() but fails if the chunk does not fit into the storage.
+        //!
+        //! The check is not an assert: with NDEBUG an overflow would silently write past the end of m_data, which
+        //! lives on the stack of the executor.
+        template<typename T>
+        auto checkedVarChunkEnd(uint32_t byteOffset, std::size_t numBytes) const -> std::uint32_t
+        {
+            // byteOffset never exceeds storageBytes, reject large requests before the addition can wrap
+            bool const sizeFits = numBytes <= storageBytes - byteOffset;
+            std::size_t const end = sizeFits ? varChunkEnd<T>(byteOffset, numBytes) : std::size_t{0u};
+            if(!sizeFits || end > storageBytes)
+                throw std::runtime_error(
+                    "CPU block shared memory exhausted: a chunk of " + std::to_string(numBytes) + " bytes (alignment "
+                    + std::to_string(std::max(T_minDataAlignBytes, alignof(T))) + ") does not fit into the remaining "
+                    + std::to_string(storageBytes - byteOffset) + " bytes of the storage (sharedMemPerBlockBytes is "
+                    + std::to_string(totalSharedBytes) + ")");
+            return static_cast<std::uint32_t>(end);
+        }
+
+        //! Shared memory bytes usable by the user, reported as DeviceProperties::sharedMemPerBlockBytes.
         static constexpr std::uint32_t totalSharedBytes
             = static_cast<std::uint32_t>(ALPAKA_BLOCK_SHARED_DYN_MEMBER_ALLOC_KIB << 10u);
+
+        //! Alignment of the backing storage, at least the alignment of the meta data headers.
+        static constexpr std::size_t storageAlignment = std::max(T_minDataAlignBytes, alignof(std::max_align_t));
+
+        //! Largest chunk alignment covered by the storage reserve.
+        //!
+        //! Chunks of types with a larger alignment are still supported but can not use the full
+        //! sharedMemPerBlockBytes.
+        static constexpr std::size_t reservedAlignment = std::max(storageAlignment, std::size_t{128u});
+
+        //! Size of the backing storage.
+        //!
+        //! Each chunk is preceded by a meta data header and alignment padding. Reserve room for the header and the
+        //! padding of one chunk with an alignment up to reservedAlignment so that a kernel can use the full
+        //! sharedMemPerBlockBytes, e.g. as dynamic shared memory, as it can on GPU devices.
+        static constexpr std::uint32_t storageBytes
+            = totalSharedBytes + static_cast<std::uint32_t>(sizeof(MetaData) + reservedAlignment);
         //! Memory layout
         //! |Header|Padding|Variable|Padding|Header|....uninitialized Data ....
         //! Size of padding can be zero if data after padding is already aligned.
-        mutable std::array<uint8_t, totalSharedBytes> m_data;
+        alignas(storageAlignment) mutable std::array<uint8_t, storageBytes> m_data;
 
         //! Offset in bytes relative to m_mem to next free data area.
         //! The last aligned before the free area is always a meta data header.
