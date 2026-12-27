@@ -1,9 +1,10 @@
-/* Copyright 2025 Andrea Bocci, René Widera
+/* Copyright 2025 Andrea Bocci, René Widera, Tim Hanel
  * SPDX-License-Identifier: MPL-2.0
  */
 
 #pragma once
 
+#include "alpaka/api/hip/Api.hpp"
 #include "alpaka/api/unifiedCudaHip/ComputeApi.hpp"
 #include "alpaka/core/config.hpp"
 
@@ -41,6 +42,22 @@ namespace alpaka::onAcc::unifiedCudaHip::internal
             // return one to avoid division by zero warnings when the host path is parsed.
             return std::integral_constant<uint32_t, 1u>{};
 #    endif
+        }
+    };
+
+    /** HIP expects the minimum number of warps per execution unit (SIMD).
+     *
+     * Four execution units per multiprocessor are assumed (CDNA CU, RDNA WGP).
+     */
+    template<alpaka::concepts::DeviceKind T_DeviceKind>
+    struct ConvertMinWarpsPerMultiprocessor::Op<api::Hip, T_DeviceKind>
+    {
+        constexpr uint32_t operator()(uint32_t const maxThreadsPerBlock, uint32_t const minWarpsPerMultiprocessor)
+            const
+        {
+            alpaka::unused(maxThreadsPerBlock);
+            constexpr uint32_t executionUnitsPerMultiprocessor = 4u;
+            return alpaka::divCeil(minWarpsPerMultiprocessor, executionUnitsPerMultiprocessor);
         }
     };
 } // namespace alpaka::onAcc::unifiedCudaHip::internal

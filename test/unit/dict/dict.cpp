@@ -8,6 +8,7 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <concepts>
 #include <functional>
 
 using namespace alpaka;
@@ -53,4 +54,32 @@ TEST_CASE("dict mutate entry", "")
     auto joinedDict = joinDict(dictionary4, dictionary5);
     CHECK(joinedDict[a] == 1);
     CHECK(joinedDict[c] == 5);
+}
+
+TEST_CASE("dict join with an empty dictionary", "")
+{
+    ALPAKA_TAG(a);
+    ALPAKA_TAG(b);
+
+    int aValue = 42;
+    Dict dictionary = Dict{makeTuple(DictEntry(a, std::ref(aValue)), DictEntry(b, 7))};
+    using DictType = ALPAKA_TYPEOF(dictionary);
+    Dict<> const emptyDict{};
+
+    auto joinedRight = joinDict(dictionary, emptyDict);
+    auto joinedLeft = joinDict(emptyDict, dictionary);
+    STATIC_REQUIRE(std::same_as<ALPAKA_TYPEOF(joinedRight), DictType>);
+    STATIC_REQUIRE(std::same_as<ALPAKA_TYPEOF(joinedLeft), DictType>);
+    STATIC_REQUIRE(std::same_as<ALPAKA_TYPEOF(joinDict(emptyDict, emptyDict)), Dict<>>);
+    STATIC_REQUIRE(std::same_as<ALPAKA_TYPEOF(conditionalAppendDict<true>(dictionary, emptyDict)), DictType>);
+
+    CHECK(joinedRight[a] == 42);
+    CHECK(joinedRight[b] == 7);
+    CHECK(joinedLeft[a] == 42);
+    CHECK(joinedLeft[b] == 7);
+
+    // the std::ref entry still aliases aValue after joining
+    joinedRight[a] = 43;
+    CHECK(aValue == 43);
+    CHECK(joinedLeft[a] == 43);
 }

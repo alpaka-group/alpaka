@@ -200,25 +200,42 @@ namespace alpaka
         return Dict{get<T_idx0>(dict0)..., get<T_idx1>(dict1)...};
     }
 
+    /** Join two dictionaries.
+     *
+     * @param dict0 dictionary whose entries come first
+     * @param dict1 dictionary whose entries are appended
+     * @return dictionary holding the entries of dict0 followed by those of dict1
+     */
     template<typename... T_Entries0, typename... T_Entries1>
     constexpr auto joinDict(Dict<T_Entries0...> const& dict0, Dict<T_Entries1...> const& dict1)
     {
-        return joinDictHelper(
-            std::index_sequence_for<T_Entries0...>{},
-            std::index_sequence_for<T_Entries1...>{},
-            dict0,
-            dict1);
+        // An empty dictionary is not forwarded to joinDictHelper(): its index pack would be empty and the
+        // dictionary parameter would be set but never used.
+        if constexpr(sizeof...(T_Entries1) == 0u)
+        {
+            alpaka::unused(dict1);
+            return dict0;
+        }
+        else if constexpr(sizeof...(T_Entries0) == 0u)
+        {
+            alpaka::unused(dict0);
+            return dict1;
+        }
+        else
+        {
+            return joinDictHelper(
+                std::index_sequence_for<T_Entries0...>{},
+                std::index_sequence_for<T_Entries1...>{},
+                dict0,
+                dict1);
+        }
     }
 
     template<bool T_condition, typename... T_Entries0, typename... T_Entries1>
     requires(T_condition == true)
     constexpr auto conditionalAppendDict(Dict<T_Entries0...> const& dict0, Dict<T_Entries1...> const& dict1)
     {
-        return joinDictHelper(
-            std::index_sequence_for<T_Entries0...>{},
-            std::index_sequence_for<T_Entries1...>{},
-            dict0,
-            dict1);
+        return joinDict(dict0, dict1);
     }
 
     template<bool T_condition, typename... T_Entries0, typename... T_Entries1>

@@ -495,9 +495,11 @@ namespace alpaka::onHost
         {
             void operator()(
                 cpu::OmpCollectiveQueue<T_Device>& queue,
-                onHost::ThreadSpec<T_ThreadSpecArgs...> const& threadSpec,
+                alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
                 T_KernelBundle const& kernelBundle) const
             {
+                using LaunchPolicyListType = ALPAKA_TYPEOF(launchPolicyList);
+                auto const& threadSpec = launchPolicyList.getSpec();
                 static_assert(
                     ALPAKA_TYPEOF(threadSpec)::getExecutor() != exec::anyExecutor,
                     "'exec::anyExecutor' can not be used to enqueue an kernel.");
@@ -512,11 +514,13 @@ namespace alpaka::onHost
                     // This queue is not changing the affinity
                     bool setThreadAffinity = false;
 
-                    auto moreLayer = Dict{
-                        DictEntry(object::launchedWidthFrameSpec, std::false_type{}),
-                        DictEntry(object::api, api::host),
-                        DictEntry(object::deviceKind, deviceKind),
-                        DictEntry(object::exec, threadSpec.getExecutor())};
+                    auto moreLayer = joinDict(
+                        Dict{
+                            DictEntry(object::launchedWidthFrameSpec, std::false_type{}),
+                            DictEntry(object::api, api::host),
+                            DictEntry(object::deviceKind, deviceKind),
+                            DictEntry(object::exec, threadSpec.getExecutor())},
+                        LaunchPolicyListType::getAccDict());
                     onAcc::Acc acc = makeAcc(threadSpec, queue.m_parentQueue->m_numaIdx, setThreadAffinity);
 
                     acc(kernelBundle, moreLayer);
@@ -527,7 +531,7 @@ namespace alpaka::onHost
                     // wait until all threads within the OpenMP parallel region finished there task
                     while(queue.numCollectiveTasksExecuted != 0u)
                         ;
-                    queue.m_parentQueue->enqueue(threadSpec, kernelBundle);
+                    queue.m_parentQueue->enqueue(launchPolicyList, kernelBundle);
                 }
             }
         };
@@ -546,9 +550,11 @@ namespace alpaka::onHost
         {
             void operator()(
                 cpu::OmpCollectiveQueue<T_Device>& queue,
-                onHost::FrameSpec<T_FrameSpecArgs...> const& frameSpec,
+                alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
                 T_KernelBundle const& kernelBundle) const
             {
+                using LaunchPolicyListType = ALPAKA_TYPEOF(launchPolicyList);
+                auto const& frameSpec = launchPolicyList.getSpec();
                 static_assert(
                     ALPAKA_TYPEOF(frameSpec)::getExecutor() != exec::anyExecutor,
                     "'exec::anyExecutor' can not be used to enqueue an kernel.");
@@ -559,17 +565,19 @@ namespace alpaka::onHost
                     ++queue.numCollectiveTasksExecuted;
 
                     auto adjustedThreadSpec
-                        = internal::adjustThreadSpec(*(queue.m_parentQueue->m_device), frameSpec, kernelBundle);
+                        = internal::adjustThreadSpec(*(queue.m_parentQueue->m_device), launchPolicyList, kernelBundle);
                     auto deviceKind = alpaka::getDeviceKind(queue.m_parentQueue->m_device);
 
                     // This queue is not changing the affinity
                     bool setThreadAffinity = false;
 
-                    auto moreLayer = Dict{
-                        DictEntry(object::launchedWidthFrameSpec, std::true_type{}),
-                        DictEntry(object::api, api::host),
-                        DictEntry(object::deviceKind, deviceKind),
-                        DictEntry(object::exec, adjustedThreadSpec.getExecutor())};
+                    auto moreLayer = joinDict(
+                        Dict{
+                            DictEntry(object::launchedWidthFrameSpec, std::true_type{}),
+                            DictEntry(object::api, api::host),
+                            DictEntry(object::deviceKind, deviceKind),
+                            DictEntry(object::exec, adjustedThreadSpec.getExecutor())},
+                        LaunchPolicyListType::getAccDict());
                     onAcc::Acc acc = makeAcc(adjustedThreadSpec, queue.m_parentQueue->m_numaIdx, setThreadAffinity);
 
                     acc(kernelBundle, moreLayer);
@@ -580,7 +588,7 @@ namespace alpaka::onHost
                     // wait until all threads within the OpenMP parallel region finished there task
                     while(queue.numCollectiveTasksExecuted != 0u)
                         ;
-                    queue.m_parentQueue->enqueue(frameSpec, kernelBundle);
+                    queue.m_parentQueue->enqueue(launchPolicyList, kernelBundle);
                 }
             }
         };

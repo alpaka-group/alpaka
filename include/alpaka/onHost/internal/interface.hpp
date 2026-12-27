@@ -12,6 +12,7 @@
 #include "alpaka/onHost/EventPolicyList.hpp"
 #include "alpaka/onHost/FrameSpec.hpp"
 #include "alpaka/onHost/Handle.hpp"
+#include "alpaka/onHost/LaunchPolicyList.hpp"
 #include "alpaka/onHost/QueuePolicyList.hpp"
 #include "alpaka/onHost/ThreadSpec.hpp"
 #include "alpaka/tag.hpp"
@@ -199,15 +200,23 @@ namespace alpaka::onHost
 
         struct Enqueue
         {
+            /** Enqueue a kernel.
+             *
+             * Specializations are selected by the thread or frame specification T_LaunchCfg, the operator gets the
+             * onHost::LaunchPolicyList holding T_LaunchCfg.
+             */
             template<
                 typename T_Queue,
                 onHost::concepts::ThreadOrFrameSpec T_LaunchCfg,
                 alpaka::concepts::KernelBundle T_KernelBundle>
             struct Kernel
             {
-                void operator()(T_Queue& queue, T_LaunchCfg const& launchCfg, T_KernelBundle const& kernelBundle) const
+                void operator()(
+                    T_Queue& queue,
+                    alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
+                    T_KernelBundle const& kernelBundle) const
                 {
-                    queue.enqueue(launchCfg, kernelBundle);
+                    queue.enqueue(launchPolicyList, kernelBundle);
                 }
             };
 
@@ -261,13 +270,13 @@ namespace alpaka::onHost
         template<typename T_KernelFn, typename... T_Args>
         inline void enqueue(
             auto& queue,
-            onHost::concepts::ThreadOrFrameSpec auto const& launchCfg,
+            alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
             KernelBundle<T_KernelFn, T_Args...> const& kernelBundle)
         {
-            Enqueue::Kernel<ALPAKA_TYPEOF(queue), ALPAKA_TYPEOF(launchCfg), KernelBundle<T_KernelFn, T_Args...>>{}(
-                queue,
-                launchCfg,
-                kernelBundle);
+            Enqueue::Kernel<
+                ALPAKA_TYPEOF(queue),
+                typename ALPAKA_TYPEOF(launchPolicyList)::SpecType,
+                KernelBundle<T_KernelFn, T_Args...>>{}(queue, launchPolicyList, kernelBundle);
         }
 
         struct IsBlocking
@@ -307,17 +316,32 @@ namespace alpaka::onHost
             };
         };
 
+        /** Derive the thread specification of a launch with a frame specification.
+         *
+         * The number of threads per block is limited to onHost::hint::MaxThreadsPerBlock.
+         *
+         * @param launchPolicyList launch policies holding the frame specification
+         */
         template<typename T_KernelFn, typename... T_Args>
         static auto adjustThreadSpec(
             auto const& device,
-            onHost::concepts::FrameSpec auto const& frameSpec,
+            alpaka::concepts::LaunchPolicyList auto const& launchPolicyList,
             KernelBundle<T_KernelFn, T_Args...> const& kernelBundle)
+            requires onHost::concepts::FrameSpec<typename ALPAKA_TYPEOF(launchPolicyList)::SpecType>
         {
-            return AdjustThreadSpec::
+            auto const& frameSpec = launchPolicyList.getSpec();
+            auto const threadSpec = AdjustThreadSpec::
                 Op<ALPAKA_TYPEOF(device), ALPAKA_TYPEOF(frameSpec), KernelBundle<T_KernelFn, T_Args...>>{}(
                     device,
                     frameSpec,
                     kernelBundle);
+            if constexpr(ALPAKA_TYPEOF(launchPolicyList)::hasMaxThreadsPerBlock())
+                return ThreadSpec{
+                    threadSpec.getNumBlocks(),
+                    limitNumThreadsPerBlock<ALPAKA_TYPEOF(launchPolicyList)>(threadSpec.getNumThreads()),
+                    threadSpec.getExecutor()};
+            else
+                return threadSpec;
         }
 
         struct Data
