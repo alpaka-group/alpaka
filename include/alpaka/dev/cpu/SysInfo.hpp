@@ -76,6 +76,12 @@ namespace alpaka::cpu::detail
     //! \return The name of the CPU the code is running on.
     inline auto getCpuName() -> std::string
     {
+#if ALPAKA_OS_IOS
+        char name[256] = {0};
+        std::size_t len = sizeof(name) - 1;
+        if(sysctlbyname("machdep.cpu.brand_string", name, &len, nullptr, 0) == 0)
+            return std::string(name);
+#endif
         // Get extended ids.
         std::uint32_t ex[4] = {0};
         cpuid(0x8000'0000, 0, ex);
