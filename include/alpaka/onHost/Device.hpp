@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Handle.hpp"
+#include "alpaka/api/api.hpp"
 #include "alpaka/interface.hpp"
 #include "alpaka/onHost/Event.hpp"
 #include "alpaka/onHost/EventPolicyList.hpp"
@@ -128,6 +129,73 @@ namespace alpaka::onHost
                     *m_device.get(),
                     policies),
                 policies};
+        }
+
+        /** Create a queue from a user provided native handle.
+         *
+         * The native handle is owned by the user, alpaka will never destroy or reset it. The native stream or queue
+         * must be asynchronous. The alpaka queue kind controls only whether alpaka synchronizes after each enqueue,
+         * therefore queueKind::blocking is supported as well.
+         *
+         * By default, alpaka synchronizes the linked queue before the last alpaka handle is destroyed. Call
+         * unlinkQueue() to disable that synchronization when the caller takes the native handle back.
+         * Depending on the vendor implementation, an unlinked queue may be ignored when calling wait() on the device
+         * to which the queue belongs.
+         *
+         * @param policies Queue construction policies.
+         * @param nativeQueueHandle api native queue handle
+         * @return A onHost::Queue that tasks and memory operations can be enqueued on.
+         */
+        auto linkQueue(auto&& nativeQueueHandle, alpaka::concepts::QueuePolicyList auto const& policies)
+            requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            return Queue{
+                internal::MakeQueue::Link<ALPAKA_TYPEOF(*m_device.get()), ALPAKA_TYPEOF(policies)>{}(
+                    *m_device.get(),
+                    policies,
+                    ALPAKA_FORWARD(nativeQueueHandle)),
+                policies};
+        }
+
+        /** @copydoc linkQueue()
+         *
+         * @param firstPolicy First queue construction policy.
+         * @param policies Additional queue construction policies.
+         */
+        auto linkQueue(
+            auto&& nativeQueueHandle,
+            alpaka::concepts::QueuePolicy auto firstPolicy,
+            alpaka::concepts::QueuePolicy auto... policies) requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            return linkQueue(ALPAKA_FORWARD(nativeQueueHandle), QueuePolicyList{firstPolicy, policies...});
+        }
+
+        /** @copydoc linkQueue()
+         *
+         * The queue is linked with the default queue policies, i.e. it is non-blocking and timing is disabled.
+         */
+        auto linkQueue(auto&& nativeQueueHandle) requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            return linkQueue(ALPAKA_FORWARD(nativeQueueHandle), QueuePolicyList{});
+        }
+
+        /** Remove a queue which was previously linked from a native handle.
+         *
+         * Unlinking throws std::runtime_error if the native handle belongs to an alpaka managed queue, was never
+         * linked from a native handle, or was already unlinked. The queue is not destructed, only alpaka's internal
+         * bookkeeping is updated. All alpaka handles stay valid, the caller is responsible that the native handle
+         * stays valid until all alpaka operations are fully processed.
+         *
+         * Unlinking disables the destructor-time synchronization for the linked queue handle because the caller takes
+         * the native handle back.
+         *
+         * @param nativeQueueHandle api native queue handle
+         */
+        void unlinkQueue(auto&& nativeQueueHandle) requires(!std::same_as<T_Api, alpaka::api::Host>)
+        {
+            internal::MakeQueue::Unlink<ALPAKA_TYPEOF(*m_device.get())>{}(
+                *m_device.get(),
+                ALPAKA_FORWARD(nativeQueueHandle));
         }
 
         /** Create an event for this device.
