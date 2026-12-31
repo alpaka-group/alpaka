@@ -1,0 +1,50 @@
+name: macOS Build and Test
+
+on:
+  push:
+    branches: [ dev_v3.x ]
+  pull_request:
+    branches: [ dev_v3.x ]
+
+# Stop the run if the PR is updated or a new PR is merged into the dev_v3.x branch.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('ref-{0}', github.ref) }}
+  cancel-in-progress: true
+
+jobs:
+  # The scripts in script/ci do not support macOS, therefore this job has its own steps.
+  macos:
+    name: macos
+    runs-on: macos-26
+    env:
+      # Homebrew does not link libomp into the default search path
+      OpenMP_ROOT: /opt/homebrew/opt/libomp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: brew install libomp
+
+      # hwloc is disabled because binding threads and memory is not implemented on macOS
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -Dalpaka_COMPILE_PEDANTIC=ON \
+            -Dalpaka_DOCS=ON \
+            -Dalpaka_TESTS=ON \
+            -Dalpaka_BENCHMARKS=ON \
+            -Dalpaka_EXAMPLES=ON \
+            -Dalpaka_HEADERCHECKS=ON \
+            -Dalpaka_LOG=dynamic \
+            -Dalpaka_FAST_MATH=OFF \
+            -Dalpaka_DEP_HWLOC=OFF \
+            -Dalpaka_DEP_OMP=ON
+
+      - name: Build
+        run: cmake --build build -j 3
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
