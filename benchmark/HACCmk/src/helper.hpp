@@ -13,6 +13,8 @@
 #include <math.h>
 #include <stdio.h>
 
+#include <cstdlib>
+
 namespace hacc
 {
     void haccmk_gold(
