@@ -87,6 +87,9 @@ if [[ -n ${GITHUB_ACTIONS+x} ]]; then
         fi
     fi
     export APCI_OMP
+
+    # get hashes to install the correct spack and spack package registry version
+    source "${APCI_ALPAKA_ROOT}/script/job_generator/src/alpaka_bashi/spack.env"
 fi
 
 if [[ -n ${GITLAB_CI+x} ]]; then
@@ -143,4 +146,10 @@ if [[ -n ${GITLAB_CI+x} ]]; then
         fi
     fi
     export APCI_CUDA_SM_LEVEL
+fi
+
+# In each case, we assume the user wants to use spack to install packages.
+# Therefore an explicit disabling is required.
+if [[ -z ${APCI_FAKE_SPACK+x} ]]; then
+    export APCI_FAKE_SPACK=OFF
 fi

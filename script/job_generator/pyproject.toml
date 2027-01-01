@@ -20,7 +20,8 @@ dependencies = [
     "pyaml",
     "types-PyYAML",
     "typeguard",
-    "python-gitlab"
+    "python-gitlab",
+    "python-dotenv"
 ]
 
 [project.scripts]
@@ -33,6 +34,12 @@ job-generator = "apps.job_generator:main"
 Homepage = "https://github.com/alpaka-group/alpaka"
 Repository = "https://github.com/alpaka-group/alpaka"
 Issues = "https://github.com/alpaka-group/alpaka/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+alpaka_bashi = ["spack.env"]
 
 [tool.ruff]
 line-length = 120

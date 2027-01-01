@@ -26,6 +26,7 @@ from bashi.globals import (
 from typeguard import typechecked
 
 from alpaka_bashi.globals import CI_PIPELINE_COMPILE_ONLY_VER, HWLOC, JOB_EXECUTION_TYPE
+from alpaka_bashi.versions import ALPAKA_SPACK_HASH, ALPAKA_SPACK_PACKAGE_REGISTRY_HASH
 
 
 @typechecked
@@ -74,6 +75,8 @@ def set_generic_variables(variables: dict[str, Any], combination: bashi.Combinat
         combination (bashi.Combination): combination
     """
     variables["APCI_ALPAKA_ROOT"] = "$CI_PROJECT_DIR"
+    variables["APCI_SPACK_HASH"] = ALPAKA_SPACK_HASH
+    variables["APCI_SPACK_PACKAGES_REPO_HASH"] = ALPAKA_SPACK_PACKAGE_REGISTRY_HASH
     variables["APCI_ONEAPI_TARGET"] = "none"
     variables["APCI_SIMD"] = "DEFAULT"
     variables["APCI_CLANG_TIDY"] = "OFF"

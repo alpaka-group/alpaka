@@ -14,6 +14,18 @@ parse_compiler_version "$APCI_DEVICE_COMPILER"
 
 CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH:-""}
 LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-""}
+if exist_variable APCI_LD_LIBRARY_PATH; then
+    load_variable APCI_LD_LIBRARY_PATH
+    LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${APCI_LD_LIBRARY_PATH}"
+fi
+
+if [[ -z ${_spack_loaded+x} ]]; then
+    load_required_spack_pkg
+    if [[ "${#APCI_SPACK_PKGS[@]}" -gt 0 ]]; then
+        echo_run spack load "${APCI_SPACK_PKGS[@]}"
+    fi
+    _spack_loaded=1
+fi
 
 load_variable_if_not_exist APCI_CMAKE_BIN_PATH
 load_variable_if_not_exist APCI_CXX_COMPILER
@@ -153,6 +165,10 @@ done
 for dep in "${!ap_deps[@]}"; do
     CMAKE_ARGS+=("-Dalpaka_DEP_${dep}=${ap_deps[$dep]}")
 done
+
+if [[ "${LD_LIBRARY_PATH}" != "" ]]; then
+    export LD_LIBRARY_PATH
+fi
 
 # enable executor
 CMAKE_ARGS+=(
