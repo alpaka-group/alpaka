@@ -22,13 +22,12 @@ struct UniformRandomKernel
     ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto out, uint32_t seed)
         const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
         auto distribution = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co};
 
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents()}))
         {
+            // each element uses its own subsequence, the result does not depend on the number of threads
+            rand::engine::Philox4x32x10 engine(seed, idx);
             out[idx] = distribution(engine);
         }
     }
@@ -47,12 +46,10 @@ struct IntervalExamplesKernel
         concepts::IMdSpan auto ooValues,
         uint32_t seed) const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
-
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{coValues.getExtents()}))
         {
+            // each element uses its own subsequence, the result does not depend on the number of threads
+            rand::engine::Philox4x32x10 engine(seed, idx);
             // 0 <= val <  1
             coValues[idx] = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co}(engine);
             // 0 <  val <= 1
@@ -77,12 +74,10 @@ struct NormalNoiseKernel
         float mean,
         float stdDev) const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
-
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{out.getExtents()}))
         {
+            // each element uses its own subsequence, the result does not depend on the number of threads
+            rand::engine::Philox4x32x10 engine(seed, idx);
             rand::distribution::NormalReal<float> normal(mean, stdDev);
             out[idx] = normal(engine);
         }
@@ -112,6 +107,13 @@ TEMPLATE_LIST_TEST_CASE("tutorial random numbers", "[docs]", docs::test::TestBac
 
     onHost::memcpy(queue, hostValues, randomBuffer);
     onHost::wait(queue);
+
+    // the values are the same for all backends and any number of threads
+    for(size_t i = 0; i < hostValues.size(); ++i)
+    {
+        rand::engine::Philox4x32x10 engine(1234u, i);
+        CHECK(hostValues[i] == rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co}(engine));
+    }
 
     float sum = 0.0f;
     for(auto value : hostValues)
@@ -211,13 +213,12 @@ struct MonteCarloPiKernel
     ALPAKA_FN_ACC void operator()(onAcc::concepts::Acc auto const& acc, concepts::IMdSpan auto hits, uint32_t seed)
         const
     {
-        auto const [threadIdxInGrid] = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads);
-        // globally unique seed created from a base seed and the thread index within the grid
-        rand::engine::Philox4x32x10 engine(seed + threadIdxInGrid);
         auto uniform = rand::distribution::UniformReal{0.0f, 1.0f, rand::interval::co};
 
         for(auto [idx] : onAcc::makeIdxMap(acc, onAcc::worker::threadsInGrid, IdxRange{hits.getExtents()}))
         {
+            // each element uses its own subsequence, the result does not depend on the number of threads
+            rand::engine::Philox4x32x10 engine(seed, idx);
             auto x = uniform(engine);
             auto y = uniform(engine);
             hits[idx] = (x * x + y * y <= 1.0f) ? 1u : 0u;
