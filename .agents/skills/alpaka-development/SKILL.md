@@ -252,12 +252,16 @@ ctest --test-dir build/rel-host-cpu-gcc -R '<discovered-test-name-pattern>' --ou
 cmake --build build/rel-host-cpu-gcc --target vectorAdd --parallel
 ./build/rel-host-cpu-gcc/example/vectorAdd/vectorAdd
 
-# Header self-containment, docs snippets, clang-tidy
+# Header self-containment and docs snippets
 cmake -S . -B build/headercheck -G Ninja -Dalpaka_HEADERCHECKS=ON
 cmake --build build/headercheck --parallel
 cmake -S . -B build/docs -G Ninja -Dalpaka_DOCS=ON -Dalpaka_EXAMPLES=OFF
 cmake --build build/docs --parallel
 cmake --build build/docs --target fetchContent_build
+
+# clang-tidy preset requires Clang and clang-tidy
+cmake --preset rel-clang-tidy
+cmake --build --preset rel-clang-tidy --parallel
 ```
 
 Testing rules:

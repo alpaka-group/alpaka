@@ -595,6 +595,10 @@ queue order, use `queue.enqueueNativeFn([=](auto nativeQueue) { ... });`.
 The native specialization uses `.data()` and contiguous `std::transform`, so
 constrain it to one-dimensional `IMdSpan` outputs/inputs; generators and
 multidimensional views must fall back to the generic transform overload.
+`queue.enqueueNativeFn` callbacks return `void` on host, CUDA, and HIP; on
+oneAPI/SYCL the callback must return the last `sycl::event` from the native
+calls (a void callback fails to compile). Keep oneAPI native work in a
+backend-specific specialization that returns that event.
 
 
 ## Feature recipes added from repository scan

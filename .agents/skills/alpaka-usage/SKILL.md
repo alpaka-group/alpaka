@@ -197,10 +197,13 @@ int main()
     `onHost::allocDeferred<T>(queue, extents)` cached temporary allocation
     valid after the queue processes the allocation.
 - Extents can be a scalar for 1D (`size_t`, `uint32_t`) or a vector
-  (`Vec{2u, 3u}` / `CVec<...>`). For 2D and higher the index type is the
-  vector value type. Every extent must be `>= 1`.
+  (`Vec{2u, 3u}` / `CVec<...>`). Allocation, copy, and fill functions accept
+  scalar or vector extents, but raw-pointer `makeView(api, ptr, extents)`
+  requires a vector extent even for 1D (`makeView(api::host, ptr, Vec{4u})`);
+  `makeView(api::host, ptr, 4u)` does not compile. For 2D and higher the index
+  type is the vector value type. Every extent must be `>= 1`.
 - Views: `makeView(hostVector)`, `makeView(hostArray)`,
-  `makeView(api::host, ptr, extents)` (or another API), `buffer.getView()`,
+  `makeView(api::host, ptr, vecExtents)` (or another API), `buffer.getView()`,
   `buffer.getSubView(offset, extents)`, `view.getSubView(offset, extents)`.
   Views do not own memory; keep the source alive. Offset/extent index types
   must be losslessly compatible with the storage's extents type: a view over
@@ -494,8 +497,9 @@ onHost::wait(queue);
   `atomicExch`, `atomicCas`, `atomicAnd`, `atomicOr`, `atomicXor`, `atomicInc`,
   `atomicDec`, and `atomicOp<operation::Add>(acc, ptr, value)`; operation tags
   live in `alpaka::operation::*`, and `atomicCas` expects
-  `(compare, value)` and returns the old value. Scopes are `scope::block`,
-  `scope::device`, `scope::system`.
+  `(compare, value)` and returns the old value. Atomic scopes are
+  `scope::block` and `scope::device`; `scope::system` is rejected by a static
+  assertion for atomic operations (it is available for memory fences).
 - Memory fences: `onAcc::memFence(acc, onAcc::scope::device, onAcc::order::release)`
   with orders `acquire`, `release`, `acqRel`, `seqCst`, and `relaxed`; order and
   scope tags can also be passed as values/objects.
@@ -616,8 +620,10 @@ works with every algorithm, not just `transform`). Results are written through
   `(queue, exec, tmpBuffer, buffer)`. Scratch buffers are sized with
   `onHost::alloc<std::byte>(device, onHost::getScanBufferSize<T>(extents))`.
   There is no executor-less scan overload.
-- Reduction rules for `reduce`/`transformReduce`: `std::plus{}` has built-in
-  atomic support. A custom `reduceOp` must either handle scalar and
+- Reduction rules for `reduce`/`transformReduce`: the reduction operation
+  must be associative and commutative, and the execution order is unspecified;
+  do not rely on input order. `std::plus{}` has built-in atomic support. A
+  custom `reduceOp` must either handle scalar and
   `concepts::Simd` operands or be wrapped in `ScalarFunc{...}` (supported for
   reduce functors too; `ScalarFunc` unwraps to its inner functor before atomic
   dispatch, so provide the ADL overload for the inner functor type). In the
@@ -647,7 +653,10 @@ host support for an operation that is native-only by design.
   complete and portable; do not leave any backend without a working fallback.
 - To submit a native backend operation while preserving queue order, use
   `queue.enqueueNativeFn([=](auto nativeQueue) { ... });` (the native queue
-  handle/ID is passed by alpaka). Inside a kernel, native API code must be
+  handle/ID is passed by alpaka). The callback returns `void` on host, CUDA,
+  and HIP, but on oneAPI/SYCL it must return the last `sycl::event`; a void
+  callback fails to compile there. Implement oneAPI native tasks in a backend
+  specialization that returns that event. Inside a kernel, native API code must be
   guarded by `ALPAKA_LANG_CUDA`, `ALPAKA_LANG_HIP`, or `ALPAKA_LANG_SYCL` /
   `ALPAKA_LANG_ONEAPI`. Do not let unguarded native calls reach other backends.
   Native queue tasks/handles may have no meaningful host API behavior; state

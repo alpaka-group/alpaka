@@ -43,7 +43,7 @@ Do not skip it.
   `alpaka_ONEAPI_IntelGpu`, `alpaka_ONEAPI_NvidiaGpu`, `alpaka_ONEAPI_AmdGpu`.
 - Executor switches include the `alpaka_EXEC_*` options, for example
   `alpaka_EXEC_CpuSerial`, `alpaka_EXEC_CpuOmpBlocks`,
-  `alpaka_EXEC_CpuTbbBlocks`, `alpaka_EXEC_GpuCuda`, `alpaka_EXEC_GpuHip`,
+  `alpaka_EXEC_TbbBlocks`, `alpaka_EXEC_GpuCuda`, `alpaka_EXEC_GpuHip`,
   `alpaka_EXEC_OneApi`.
 - `alpaka_COMPILE_PEDANTIC=ON` turns on strict warnings used by CI.
 - `alpaka_SIMD=DEFAULT|STDSIMD|EMULATION`, `alpaka_CPU_SIMD_BITS`,
@@ -81,9 +81,13 @@ cmake --build build/host --parallel -t vectorAdd
 Build all test targets before running them, then run all tests with
 `cmake --build build/host --parallel` followed by
 `ctest --test-dir build/host --output-on-failure --no-tests=error`;
-debug/sanitizer presets are named `dbg-host-cpu-gcc`,
-`dbg-host-cpu-gcc-asan`, `dbg-host-cpu-gcc-tsan`, `dbg-host-cpu-gcc-lsan`,
-`dbg-host-cpu-gcc-ubsan`, and equivalent clang/CUDA/HIP/oneAPI presets.
+Debug presets include `dbg-host-cpu-gcc`, `dbg-host-cpu-clang`,
+`dbg-cuda-nvcc-gcc`, `dbg-hip`, `dbg-oneapi-cpu`, and `dbg-oneapi-gpu`.
+Sanitizer presets exist only for host CPU configurations:
+`dbg-host-cpu-gcc-{asan,tsan,lsan,ubsan}` and
+`dbg-host-cpu-clang-{asan,tsan,lsan,ubsan}`, plus matching
+`dbg-host-numacpu-*` variants; there are no CUDA, HIP, or oneAPI sanitizer
+presets.
 
 Direct compiler invocation without CMake (host serial only) needs
 `-std=c++20` and `-I<alpaka>/include`. TBB and hwloc are detected from headers;
